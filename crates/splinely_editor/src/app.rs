@@ -13,8 +13,12 @@ mod app_ui_tests;
 mod audio_preview;
 #[path = "autokey.rs"]
 mod autokey;
+#[path = "behavior_ui.rs"]
+mod behavior_ui;
 #[path = "blend_preview.rs"]
 mod blend_preview;
+#[path = "blend_tree_ui.rs"]
+mod blend_tree_ui;
 #[path = "blending_ui.rs"]
 mod blending_ui;
 #[path = "bones.rs"]
@@ -272,6 +276,8 @@ pub struct Editor {
     pending_open: Option<String>,
     machine_index: usize,
     state_graph: state_graph::StateGraph,
+    /// Behavior scripts compiled into a Bevy system for the preview (rebuilt when they change).
+    behavior_host: Option<splinely_editor::behavior_ecs::BehaviorHost>,
     event_name: String,
     event_target: String,
     machines: Vec<MachineInstance>,
@@ -430,6 +436,7 @@ impl Default for Editor {
             space_pan_used: false,
             machine_index: 0,
             state_graph: Default::default(),
+            behavior_host: None,
             event_name: "click".into(),
             event_target: String::new(),
             machines: vec![],
@@ -1030,13 +1037,71 @@ impl Editor {
                 self.send_event(event.name, event.target);
             }
         }
+        let mut scripted = false;
+        if (self.preview_mode || self.playing) && dt > 0.0 && !self.project.behaviors.is_empty() {
+            let mut pending = std::collections::VecDeque::new();
+            scripted = self.run_preview_behaviors(
+                splinely_document::script::Trigger::Frame,
+                dt,
+                &mut pending,
+            );
+            for event in pending {
+                self.send_event(event.name, event.target);
+            }
+        }
         for (_, elapsed, duration) in self.state_fades.values_mut() {
             *elapsed = (*elapsed + dt).min(*duration);
         }
         let fading = !self.state_fades.is_empty();
         self.state_fades
             .retain(|_, (_, elapsed, duration)| elapsed < duration);
-        self.update_followers(dt) || fading
+        self.update_followers(dt) || fading || scripted
+    }
+    /// Run behavior rules for one trigger through the Bevy behavior system and
+    /// apply the actions like state actions. True when frame rules exist.
+    pub(super) fn run_preview_behaviors(
+        &mut self,
+        trigger: splinely_document::script::Trigger,
+        dt: f64,
+        pending: &mut std::collections::VecDeque<Event>,
+    ) -> bool {
+        if self.project.behaviors.is_empty() {
+            self.behavior_host = None;
+            return false;
+        }
+        if !self
+            .behavior_host
+            .as_ref()
+            .is_some_and(|h| h.matches(&self.project))
+        {
+            match splinely_editor::behavior_ecs::BehaviorHost::new(&self.project) {
+                Ok(host) => self.behavior_host = Some(host),
+                Err(error) => {
+                    self.status = error;
+                    self.behavior_host = None;
+                    return false;
+                }
+            }
+        }
+        let states = self
+            .machines
+            .iter()
+            .map(|m| (m.machine_id.clone(), m.current_state.clone()))
+            .collect();
+        let pointer = self.preview_pointer;
+        let host = self.behavior_host.as_mut().unwrap();
+        {
+            let mut env = host.env_mut();
+            env.states = states;
+            env.pointer = pointer;
+        }
+        let frames = host.has_frame_rules();
+        let (actions, diagnostics) = host.run(trigger, dt);
+        if let Some(last) = diagnostics.last() {
+            self.status = last.clone();
+        }
+        self.preview_actions(actions, pending);
+        frames
     }
     fn update_followers(&mut self, dt: f64) -> bool {
         let pointer = if self.preview_mode {
@@ -1072,6 +1137,8 @@ impl Editor {
         self.state_fades.clear();
         self.follow.clear();
         self.state_elapsed.clear();
+        // Start rules run again on the next preview event.
+        self.behavior_host = None;
     }
     /// After a preview machine changed state: start its crossfade and timer clock.
     pub(super) fn note_preview_transition(&mut self, index: usize) {

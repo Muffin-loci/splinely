@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "name": "Written by a newer Splinely",
+  "futureTimeline": {"markers": [1, 2, 3]},
+  "nodes": [
+    {"id": "box", "kind": {"type": "rect", "x": 0, "y": 0, "width": 10, "height": 10}, "glow": {"radius": 4}}
+  ],
+  "speechCues": [{"id": "hello", "time": 0, "text": "hi", "lang": "en", "rate": 1, "pitch": 1, "volume": 1}]
+}

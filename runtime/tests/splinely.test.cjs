@@ -539,3 +539,20 @@ test('throttled runtimes share the frame grid: several maxFps 30 runtimes tick i
   assert.ok(any<=65,'all runtimes tick in the same ~60 of 120 frames: '+any);
   for(const a of apis)a.destroy();
 });
+
+test('audio latency compensation schedules ahead by the reported output latency, never later',async()=>{
+  class LatentContext extends AudioContext {constructor(){super();this.baseLatency=0.01;this.outputLatency=0.04;this.warm=0;}createConstantSource(){const ctx=this;return {offset:{value:1},connect(){},disconnect(){},start(){ctx.warm++;},stop(){}};}}
+  const cue={id:'cue',assetId:'voice',time:0.5,offset:0.25,duration:2,volume:0.7};
+  const {f}=runtime(project({audioAssets:[asset],audioCues:[cue]}),{AudioContext:LatentContext});
+  await f.audio.unlock();const ctx=AudioContext.latest;
+  assert.equal(ctx.warm,1,'one silent warm-up source opens the device');
+  assert.deepEqual(f.audio.latency,{mode:'auto',output:0.04,base:0.01,compensation:0.04});
+  f.clip('a').play();assert.ok(Math.abs(ctx.starts[0].args[0]-10.46)<1e-12,'0.5 s ahead minus 40 ms');
+  f.destroy();
+  // A fixed value wins; a cue closer than the lead starts now, not in the past.
+  const near={...cue,time:0.01};
+  const g=runtime(project({audioAssets:[asset],audioCues:[near]}),{AudioContext:LatentContext},['n'],{audioLatency:0.1}).f;
+  await g.audio.unlock();g.clip('a').play();assert.equal(AudioContext.latest.starts[0].args[0],10);
+  assert.equal(g.audio.latency.compensation,0.1);g.destroy();
+  assert.throws(()=>runtime(project(),{},['n'],{audioLatency:2}),/audioLatency/);
+});

@@ -1,0 +1,26 @@
+{
+  "fromSchemaVersion": 1,
+  "toSchemaVersion": 1,
+  "detectedRevision": "splinely02",
+  "detectedLabel": "Splinely 0.2 or older (speech)",
+  "applied": [
+    {
+      "id": "speech-removed",
+      "since": "0.3.0",
+      "description": "speech was removed: drop speechCues and speak actions",
+      "changes": [
+        {
+          "path": "/speechCues",
+          "what": "removed speechCues",
+          "lossy": false
+        }
+      ]
+    }
+  ],
+  "preservedUnknown": [
+    "/futureTimeline",
+    "/nodes/0/glow"
+  ],
+  "warnings": [],
+  "lossy": false
+}

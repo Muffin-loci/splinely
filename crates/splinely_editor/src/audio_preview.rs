@@ -407,7 +407,16 @@ pub struct AudioPreview {
     position: f64,
     unavailable: bool,
     editor_tick: Option<Instant>,
+    /// Seconds a voice is started before its cue (scheduling ahead to hide
+    /// ffplay's process/device start-up). See `DEFAULT_LEAD`.
+    lead: f64,
 }
+/// ffplay start-up measured locally at ≈ 0.22 s (click → sound, see
+/// docs/browser-tests.md); starting voices this early hides most of it. It is
+/// a per-machine estimate, not a guarantee: tune it with `set_lead`.
+pub const DEFAULT_LEAD: f64 = 0.15;
+/// Upper bound for `set_lead`.
+pub const MAX_LEAD: f64 = 1.0;
 impl Default for AudioPreview {
     fn default() -> Self {
         Self::new()
@@ -426,7 +435,19 @@ impl AudioPreview {
             position: 0.0,
             unavailable: false,
             editor_tick: None,
+            lead: DEFAULT_LEAD,
         }
+    }
+    /// Start voices `seconds` before their cue (0 = exactly at the cue), clamped to 0..1 s.
+    pub fn set_lead(&mut self, seconds: f64) {
+        self.lead = if seconds.is_finite() {
+            seconds.clamp(0.0, MAX_LEAD)
+        } else {
+            0.0
+        };
+    }
+    pub fn lead(&self) -> f64 {
+        self.lead
     }
 
     /// Stops old playback first. Failed preparation leaves preview empty (no
@@ -613,10 +634,12 @@ impl AudioPreview {
             let Some(&(position, true)) = self.clocks.get(&cue.scope) else {
                 continue;
             };
-            if position < cue.time || !self.started.insert(index) {
+            // Scheduling ahead: a voice starts `lead` seconds early (from the
+            // cue's own offset) so ffplay's start-up overlaps the wait.
+            if position + self.lead < cue.time || !self.started.insert(index) {
                 continue;
             }
-            let elapsed = position - cue.time;
+            let elapsed = (position - cue.time).max(0.0);
             if elapsed >= cue.length || cue.volume == 0.0 {
                 continue;
             }
@@ -708,6 +731,8 @@ mod tests {
         let calls = Arc::new(Mutex::new(Calls::default()));
         let mut preview = AudioPreview::new();
         preview.player = Box::new(FakePlayer(calls.clone()));
+        // Timing tests assume cue-exact starts; the lead has its own test.
+        preview.set_lead(0.0);
         preview.set_project(&project()).unwrap();
         (preview, calls)
     }
@@ -1003,5 +1028,28 @@ mod tests {
         a.seek(400.0, true);
         assert_eq!(a.active_voices(), 0);
         assert_eq!(calls.lock().unwrap().starts.len(), 1);
+    }
+
+    #[test]
+    fn voices_start_ahead_of_their_cue_by_the_lead() {
+        let (mut preview, calls) = controller();
+        preview.set_lead(0.25);
+        preview.update(1.70, true);
+        assert!(
+            calls.lock().unwrap().starts.is_empty(),
+            "0.3 s before the cue: too early"
+        );
+        preview.update(1.80, true);
+        let starts = calls.lock().unwrap().starts.clone();
+        assert_eq!(
+            starts.len(),
+            1,
+            "within the lead: started from the cue's own offset"
+        );
+        assert_eq!(starts[0], (1.0, 4.0), "full cue: offset 1, length 4");
+        preview.set_lead(9.0);
+        assert_eq!(preview.lead(), MAX_LEAD);
+        preview.set_lead(f64::NAN);
+        assert_eq!(preview.lead(), 0.0);
     }
 }

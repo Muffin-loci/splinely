@@ -5,6 +5,7 @@ mod arrange;
 mod behavior;
 mod binary;
 mod blend_space;
+pub mod blend_tree;
 mod bones;
 mod boolean;
 mod browser_host;
@@ -18,6 +19,8 @@ mod history;
 mod ik;
 mod isolated_preview;
 mod json_loading;
+pub mod limits;
+pub mod migration;
 mod model;
 mod morph;
 mod motion;
@@ -29,6 +32,7 @@ mod project_file;
 mod render;
 mod rig_edit;
 mod skin;
+pub mod script;
 mod svg;
 mod svg_convert;
 mod svg_import;
@@ -53,6 +57,10 @@ pub use binary::{
     crc32c, decode_to_value, encode_value, FALLBACK_MAX_VALUES, SPLY_MAGIC, SPLY_MAJOR,
     SPLY_MAX_DEPTH, SPLY_MINOR,
 };
+pub use blend_tree::{
+    Blend1dChild, Blend2dChild, BlendLayer, BlendMask, BlendNode, BlendTree, LayerMode,
+    TreeContext, TreePlayback,
+};
 pub use boolean::BooleanOp;
 pub use effects::effect_limits;
 /// SVG markup of effects, shared by exports and the editor's native preview.
@@ -67,10 +75,12 @@ pub use groups::group_rig_bone;
 pub use history::*;
 pub use ik::{IK_CCD_ITERATIONS, IK_ITERATIONS, IK_MAX_CHAIN, IK_MAX_CONSTRAINTS};
 pub use skin::{canonical_path, skin_point_count, SKIN_AUTO_INFLUENCES, SKIN_DEFAULT_FALLOFF, SKIN_MAX_BONES};
+pub use limits::{Limits, QuotaError, LIMITS};
 pub use model::*;
 pub use morph::{morph_chain, morph_paths, Morph};
 pub use motion::{MOTION_MAX_CHORDS, MOTION_TOTAL_CHORDS};
 pub use project_file::MAX_PROJECT_FILE_BYTES;
+pub use script::Behavior;
 pub use svg::{EmbedFormat, SvgOptions, MAX_SVG_BYTES, MAX_SVG_GROUP_MARKUP_BYTES};
 pub use svg_import::{path_bounds, SvgImportOptions};
 pub use svg_import_report::{
@@ -155,9 +165,14 @@ impl Project {
         let canonical =
             serde_json::to_value(&project).map_err(|e| fail("serialization_error", &e))?;
         json_loading::check_preserved_coded(&value, &canonical, "")?;
-        project
-            .validate()
-            .map_err(|e| fail("validation_error", &e))?;
+        project.validate().map_err(|e| {
+            let code = if e.0.starts_with("resource quota exceeded") {
+                "quota_exceeded"
+            } else {
+                "validation_error"
+            };
+            fail(code, &e)
+        })?;
         Ok(project)
     }
     pub fn to_json(&self) -> Result<String, DocumentError> {
@@ -215,7 +230,7 @@ fn would_normalize(t: &tree::Tree<'_>) -> bool {
     if t.get(ROOT, "speechCues").is_some() {
         return true;
     }
-    for key in ["followers", "groups", "guides"] {
+    for key in ["followers", "groups", "guides", "blendTrees", "behaviors"] {
         if t.get(ROOT, key).is_some_and(|id| t.is_empty_array(id)) {
             return true;
         }
@@ -238,6 +253,7 @@ fn would_normalize(t: &tree::Tree<'_>) -> bool {
             if t.get(state, "onExit")
                 .is_some_and(|id| t.is_empty_array(id))
                 || ids(t.get(state, "onEnter")).into_iter().any(is_speak)
+                || ids(t.get(state, "onExit")).into_iter().any(is_speak)
             {
                 return true;
             }
@@ -254,105 +270,9 @@ fn would_normalize(t: &tree::Tree<'_>) -> bool {
     false
 }
 
-/// Prepare authored project JSON for strict loading: drop data of removed
-/// features (speech) and optional fields written out with their defaults.
+/// Prepare authored project JSON for strict loading: run the historical
+/// migration steps (`migration::STEPS`) silently. Unknown members still fail
+/// later; `migration::migrate_value` reports and can keep them.
 pub fn normalize_project_value(project: &mut serde_json::Value) {
-    drop_legacy_speech(project);
-    drop_explicit_defaults(project);
-}
-
-/// Optional fields that are omitted when empty may still be written out
-/// explicitly by hand or by an LLM; accept them instead of reporting them as
-/// unknown fields.
-fn drop_explicit_defaults(project: &mut serde_json::Value) {
-    let Some(root) = project.as_object_mut() else {
-        return;
-    };
-    for key in ["followers", "groups", "guides"] {
-        if root
-            .get(key)
-            .is_some_and(|v| v.as_array().is_some_and(Vec::is_empty))
-        {
-            root.remove(key);
-        }
-    }
-    if let Some(followers) = root.get_mut("followers").and_then(|f| f.as_array_mut()) {
-        for follower in followers.iter_mut().filter_map(|f| f.as_object_mut()) {
-            if follower.get("restAngle").and_then(|v| v.as_f64()) == Some(0.0) {
-                follower.remove("restAngle");
-            }
-            for key in ["origin", "when"] {
-                if follower.get(key).is_some_and(|v| v.is_null()) {
-                    follower.remove(key);
-                }
-            }
-        }
-    }
-    if let Some(nodes) = root.get_mut("nodes").and_then(|n| n.as_array_mut()) {
-        for node in nodes.iter_mut().filter_map(|n| n.as_object_mut()) {
-            if node.get("motionPath").is_some_and(|v| v.is_null()) {
-                node.remove("motionPath");
-            }
-        }
-    }
-    let machines = root.get_mut("stateMachines").and_then(|m| m.as_array_mut());
-    for machine in machines.into_iter().flatten() {
-        let states = machine.get_mut("states").and_then(|s| s.as_array_mut());
-        for state in states
-            .into_iter()
-            .flatten()
-            .filter_map(|s| s.as_object_mut())
-        {
-            if state
-                .get("onExit")
-                .is_some_and(|v| v.as_array().is_some_and(Vec::is_empty))
-            {
-                state.remove("onExit");
-            }
-        }
-        let transitions = machine
-            .get_mut("transitions")
-            .and_then(|t| t.as_array_mut());
-        for transition in transitions
-            .into_iter()
-            .flatten()
-            .filter_map(|t| t.as_object_mut())
-        {
-            if transition.get("blend").and_then(|v| v.as_f64()) == Some(0.0) {
-                transition.remove("blend");
-            }
-            if transition.get("after").is_some_and(|v| v.is_null()) {
-                transition.remove("after");
-            }
-        }
-    }
-}
-
-/// Speech was removed in 0.3; older projects still load without their
-/// `speechCues` and `speak` actions.
-fn drop_legacy_speech(project: &mut serde_json::Value) {
-    let Some(root) = project.as_object_mut() else {
-        return;
-    };
-    root.remove("speechCues");
-    let Some(machines) = root.get_mut("stateMachines").and_then(|m| m.as_array_mut()) else {
-        return;
-    };
-    let is_speak = |a: &serde_json::Value| a.get("type").and_then(|t| t.as_str()) == Some("speak");
-    for machine in machines {
-        let states = machine.get_mut("states").and_then(|s| s.as_array_mut());
-        for state in states.into_iter().flatten() {
-            if let Some(actions) = state.get_mut("onEnter").and_then(|a| a.as_array_mut()) {
-                actions.retain(|a| !is_speak(a));
-            }
-        }
-        let transitions = machine
-            .get_mut("transitions")
-            .and_then(|t| t.as_array_mut());
-        for transition in transitions.into_iter().flatten() {
-            if let Some(actions) = transition.get_mut("actions").and_then(|a| a.as_array_mut()) {
-                actions.retain(|a| !is_speak(a));
-            }
-        }
-    }
+    migration::normalize(project);
 }

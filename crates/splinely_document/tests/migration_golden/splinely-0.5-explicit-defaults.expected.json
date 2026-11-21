@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "name": "Hand-written 0.5 file with explicit defaults",
+  "width": 800.0,
+  "height": 600.0,
+  "nodes": [
+    {
+      "id": "dot",
+      "name": "",
+      "boneId": null,
+      "visible": true,
+      "locked": false,
+      "originalKind": null,
+      "transform": {
+        "x": 0.0,
+        "y": 0.0,
+        "rotation": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0
+      },
+      "style": {
+        "fill": {
+          "r": 0.3137254901960784,
+          "g": 0.5490196078431373,
+          "b": 0.9411764705882353,
+          "a": 1.0
+        },
+        "stroke": null,
+        "strokeWidth": 1.0,
+        "opacity": 1.0
+      },
+      "kind": {
+        "type": "circle",
+        "cx": 10.0,
+        "cy": 10.0,
+        "radius": 4.0
+      }
+    }
+  ],
+  "bones": [],
+  "clips": [],
+  "stateMachines": [
+    {
+      "id": "m",
+      "initial": "a",
+      "states": [
+        {
+          "id": "a",
+          "onEnter": [],
+          "overrides": []
+        },
+        {
+          "id": "b",
+          "onEnter": [],
+          "overrides": []
+        }
+      ],
+      "transitions": [
+        {
+          "from": "a",
+          "to": "b",
+          "event": {
+            "name": "click",
+            "target": "dot"
+          },
+          "guard": null,
+          "actions": []
+        }
+      ]
+    }
+  ],
+  "variables": {},
+  "audioAssets": [],
+  "audioCues": [],
+  "customJs": "",
+  "rawSvg": ""
+}

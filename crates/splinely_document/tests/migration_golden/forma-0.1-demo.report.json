@@ -1,0 +1,25 @@
+{
+  "fromSchemaVersion": 1,
+  "toSchemaVersion": 1,
+  "detectedRevision": "forma01",
+  "detectedLabel": "Forma 0.1 (forma script global)",
+  "applied": [
+    {
+      "id": "speech-removed",
+      "since": "0.3.0",
+      "description": "speech was removed: drop speechCues and speak actions",
+      "changes": [
+        {
+          "path": "/speechCues",
+          "what": "removed empty speechCues",
+          "lossy": false
+        }
+      ]
+    }
+  ],
+  "preservedUnknown": [],
+  "warnings": [
+    "customJs uses the Forma 0.1 global `forma`/`FormaRuntime`; the runtime is now `splinely`/`SplinelyRuntime`. Review and update the code by hand before exporting with --trusted-js."
+  ],
+  "lossy": false
+}

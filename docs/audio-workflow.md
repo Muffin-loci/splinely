@@ -110,6 +110,39 @@ hydration temporarily holds strings and decoded data. There are no remote URLs
 in project audio assets, and no JS runtime file edits or new network behavior
 in default exports.
 
+## Latency: measured, reduced, not guaranteed
+
+Measured earlier on one Fedora machine with a PipeWire null sink
+([browser-tests.md](browser-tests.md#audio-und-latenz)): click → sound median
+≈ 242 ms (Chromium), ≈ 318 ms (Firefox), ffplay spawn → sound ≈ 224 ms; of the
+browser numbers 180 ms are the authored cue offset, the pipeline itself costs
+≈ 40–50 ms, of which `outputLatency` reported 24–32 ms.
+
+What the runtimes now do to reduce it:
+
+- **Browser – schedule ahead (latency compensation).** Cues are already
+  scheduled sample-exactly on the AudioContext clock; they are now started
+  earlier by the context's reported output latency (`outputLatency`, else
+  `baseLatency`, capped at 0.25 s) so a cue is *heard* when its frame is shown.
+  A cue too close to be moved starts immediately – never later than before.
+  `createRuntime(svg, project, {audioLatency: 'auto' | seconds 0..0.5 | 0})`;
+  `runtime.audio.latency` reports `{mode, output, base, compensation}`.
+- **Browser – prebuffer/warm-up.** All assets are decoded at unlock (as before);
+  the context is created with `latencyHint: 'interactive'`, and a silent
+  constant source opens the output device right away so the first cue does not
+  pay for device start-up (`audioWarmup: false` disables it).
+- **Editor ffplay preview – lead.** Voices are spawned `lead` seconds before
+  their cue (default 150 ms, slider *Vorlauf* 0–1000 ms in the native audio
+  controls; `AudioPreview::set_lead`) so ffplay's process/device start-up
+  overlaps the wait; a cue inside the lead window starts from its own offset.
+
+Honest limits: browsers report latency best-effort (Firefox reported
+`baseLatency` 0), Bluetooth/HDMI/OS mixers add delays no API reports, and the
+ffplay start-up varies per machine and load. The new numbers were **not
+re-measured** in this change (Playwright is not installed in this environment);
+`node scripts/browser-audio-latency.cjs --browser chromium --runs 5` repeats the
+measurement where it is. There is no latency guarantee across hardware.
+
 ## Integration notes
 
 The new panel labels use the existing German source-string translation fallback.
