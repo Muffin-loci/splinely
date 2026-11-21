@@ -553,6 +553,119 @@
     }
     return out;
   }
+  // IK constraints, solved after FK in document order: same steps and constants as
+  // crates/splinely_document/src/ik.rs (bend-side reflection, FABRIK, clamped limits, CCD refinement, mix).
+  const IK_ITERATIONS=32, IK_MAX_CHAIN=32, IK_MAX_CONSTRAINTS=256, DEG=180/Math.PI, RAD=Math.PI/180;
+  const remTurn=v=>{const r=v%360;return r<0?r+360:r;};
+  const ikNearest=(v,ref)=>ref+remTurn(v-ref+180)-180;
+  const ikClamp=(v,min,max)=>{const w=ikNearest(v,(min+max)/2),c=Math.min(max,Math.max(min,w));return c===w?[v,false]:[c,true];};
+  const ikAngle=(x,y)=>Math.atan2(y,x)*DEG;
+  function ikToward(fx,fy,tx,ty,l){const dx=tx-fx,dy=ty-fy,d=Math.hypot(dx,dy);return d<1e-300?[fx+l,fy]:[fx+dx/d*l,fy+dy/d*l];}
+  function ikChain(bones,index,ik) {
+    const chain=[];let cur=index.get(ik.bone);
+    if(cur===undefined)throw new Error('IK '+ik.id+': missing bone '+ik.bone);
+    for(let i=0;i<ik.chain;i++){chain.push(cur);if(i+1<ik.chain){const p=bones[cur].parentId;cur=p==null?undefined:index.get(p);if(cur===undefined)throw new Error('IK '+ik.id+': chain of '+ik.chain+' bones needs more parents above '+ik.bone);}}
+    return chain.reverse();
+  }
+  function ikPoints(rx,ry,parentAngle,segs,rot) {
+    const pts=[[rx,ry]];let a=parentAngle,x=rx,y=ry;
+    for(let k=0;k<segs.length;k++){a+=rot[k];const r=a*RAD,c=Math.cos(r),s=Math.sin(r);x=x+c*segs[k][0]-s*segs[k][1];y=y+s*segs[k][0]+c*segs[k][1];pts.push([x,y]);}
+    return pts;
+  }
+  function ikSolveChain(rx,ry,parentAngle,segs,fk,limits,tx,ty,pole,bendPositive) {
+    const n=segs.length, lengths=segs.map(s=>Math.hypot(s[0],s[1])), offsets=segs.map(s=>ikAngle(s[0],s[1]));
+    const q=ikPoints(rx,ry,parentAngle,segs,fk);
+    let reach=0;for(const l of lengths)reach+=l;
+    const ax=tx-rx, ay=ty-ry;
+    let side=bendPositive?-1:1;
+    if(pole){const c=ax*(pole[1]-ry)-ay*(pole[0]-rx);if(c!==0)side=Math.sign(c);}
+    if(Math.hypot(ax,ay)>=reach) {
+      for(let k=0;k<n;k++)q[k+1]=ikToward(q[k][0],q[k][1],tx,ty,lengths[k]);
+    } else {
+      const al=Math.max(Math.hypot(ax,ay),1e-300);
+      for(let k=1;k<n;k++) {
+        const dx=q[k][0]-rx, dy=q[k][1]-ry, c=ax*dy-ay*dx;
+        if(c*side<0){const ux=ax/al,uy=ay/al,along=dx*ux+dy*uy;q[k]=[rx+2*along*ux-dx,ry+2*along*uy-dy];}
+        else if(Math.abs(c)<=1e-9*(1+lengths[k-1])){const nx=-ay/al*side,ny=ax/al*side,nudge=1e-3*Math.max(lengths[k-1],1e-9);q[k]=[q[k][0]+nx*nudge,q[k][1]+ny*nudge];}
+      }
+      const tolerance=1e-9*(1+reach);
+      for(let it=0;it<IK_ITERATIONS;it++) {
+        q[n]=[tx,ty];
+        for(let k=n-1;k>=0;k--)q[k]=ikToward(q[k+1][0],q[k+1][1],q[k][0],q[k][1],lengths[k]);
+        q[0]=[rx,ry];
+        for(let k=0;k<n;k++)q[k+1]=ikToward(q[k][0],q[k][1],q[k+1][0],q[k+1][1],lengths[k]);
+        if(Math.hypot(q[n][0]-tx,q[n][1]-ty)<=tolerance)break;
+      }
+    }
+    const rot=[];let previous=parentAngle;
+    for(let k=0;k<n;k++){const world=ikAngle(q[k+1][0]-q[k][0],q[k+1][1]-q[k][1])-offsets[k], local=ikNearest(world-previous,fk[k]);rot.push(local);previous+=local;}
+    let clamped=false;
+    for(let k=0;k<n;k++)if(limits[k]){const r=ikClamp(rot[k],limits[k][0],limits[k][1]);rot[k]=r[0];clamped=clamped||r[1];}
+    if(clamped)for(let it=0;it<IK_ITERATIONS;it++)for(let k=n-1;k>=0;k--) {
+      const pts=ikPoints(rx,ry,parentAngle,segs,rot), j=pts[k], tip=pts[n];
+      const delta=ikNearest(ikAngle(tx-j[0],ty-j[1])-ikAngle(tip[0]-j[0],tip[1]-j[1]),0);
+      let v=rot[k]+delta;if(limits[k])v=ikClamp(v,limits[k][0],limits[k][1])[0];rot[k]=v;
+    }
+    return rot;
+  }
+  // `bones`: local working bones (parents resolvable), `poses`: their FK poses (same order). Returns new poses.
+  function solveIk(bones,plan,poses,constraints) {
+    if(!constraints.length)return poses;
+    const local=bones.map(b=>({...b})), index=new Map(local.map((b,i)=>[b.id,i]));
+    for(const ik of constraints) {
+      if(!(ik.mix>0))continue;
+      const chain=ikChain(local,index,ik), pose=id=>{const i=index.get(id);if(i===undefined)throw new Error('IK '+ik.id+': missing bone '+id);return poses[i];};
+      const target=pose(ik.target), pole=ik.pole==null?null:pose(ik.pole);
+      const first=poses[chain[0]], parentAngle=first.rotation-local[chain[0]].rotation;
+      const limits=chain.map(i=>{const l=(ik.limits || []).find(l=>l.bone===local[i].id);return l?[l.min,l.max]:null;});
+      const segs=chain.map((i,k)=>k+1<chain.length?[local[i].length+local[chain[k+1]].x,local[chain[k+1]].y]:[local[i].length,0]);
+      const fk=chain.map(i=>local[i].rotation);
+      const rot=ikSolveChain(first.x,first.y,parentAngle,segs,fk,limits,target.x,target.y,pole?[pole.x,pole.y]:null,ik.bendPositive!==false);
+      const mix=Math.min(ik.mix,1);
+      for(let k=0;k<chain.length;k++){const v=ikNearest(rot[k],fk[k]);local[chain[k]].rotation=fk[k]+mix*(v-fk[k]);}
+      poses=solveBonesPlanned(local,plan);
+    }
+    return poses;
+  }
+  // Mesh skinning (crates/splinely_document/src/skin.rs): canonical absolute M L Q C Z path data, point i is the
+  // i-th coordinate pair; scene point p -> sum w_b Pose_b Bind_b^-1 p / sum w_b, mapped back through the node transform.
+  const SKIN_MAX_BONES=32, SKIN_COUNTS={M:2,L:2,Q:4,C:6,Z:0};
+  function skinTokens(d) {
+    if(typeof d!=='string')throw new Error('Skinned path data must be a string');
+    const out=[], re=/\s*,?\s*([A-Za-z]|[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/y;let m,i=0;
+    while(i<d.length){re.lastIndex=i;m=re.exec(d);if(!m){if(/^[\s,]*$/.test(d.slice(i)))break;throw new Error('Invalid skinned path data');}i=re.lastIndex;out.push(/[A-Za-z]/.test(m[1])?m[1]:Number(m[1]));}
+    let k=0,points=0;
+    while(k<out.length){const c=out[k];if(typeof c!=='string' || !(c in SKIN_COUNTS))throw new Error('Skinned path data allows only absolute M L Q C Z commands');const n=SKIN_COUNTS[c];for(let j=1;j<=n;j++)if(typeof out[k+j]!=='number')throw new Error('Skinned path data: '+c+' needs '+n+' numbers');k+=n+1;points+=n/2;}
+    if(!points)throw new Error('Skinned path has no points');
+    return {tokens:out,points};
+  }
+  const rigid=(x,y,r)=>{const a=r*RAD,c=Math.cos(a),s=Math.sin(a);return [c,s,-s,c,x,y];};
+  const matApply=(m,x,y)=>[m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]];
+  function matInvert(m){const det=m[0]*m[3]-m[1]*m[2];if(Math.abs(det)<1e-12)return null;const a=m[3]/det,b=-m[1]/det,c=-m[2]/det,d=m[0]/det;return [a,b,c,d,-(a*m[4]+c*m[5]),-(b*m[4]+d*m[5])];}
+  function skinPath(skin,d,t,poses) {
+    let moved=false;const deform=[];
+    for(const b of skin.bones){const p=poses.get(b.bone);if(!p)throw new Error('Missing skin bone: '+b.bone);if(p.x!==b.bind[0] || p.y!==b.bind[1] || p.rotation!==b.bind[2])moved=true;deform.push([rigid(p.x,p.y,p.rotation),matInvert(rigid(b.bind[0],b.bind[1],b.bind[2])),b.weights]);}
+    if(!moved)return d;
+    const r=t.rotation*RAD,c=Math.cos(r),s=Math.sin(r), world=[c*t.scaleX,s*t.scaleX,-s*t.scaleY,c*t.scaleY,t.x,t.y], local=matInvert(world);
+    if(!local)return d;
+    const {tokens}=skinTokens(d);let out='',point=0,pending=null;
+    for(const tok of tokens) {
+      if(typeof tok==='string'){if(out)out+=' ';out+=tok;continue;}
+      if(pending===null){pending=tok;continue;}
+      const px=pending,py=tok;pending=null;let total=0;
+      for(const f of deform)total+=f[2][point]||0;
+      let qx=px,qy=py;
+      if(total>0) {
+        const sc=matApply(world,px,py);let x=0,y=0;
+        for(const f of deform){const w=(f[2][point]||0)/total;if(w===0)continue;const b=matApply(f[1],sc[0],sc[1]),m=matApply(f[0],b[0],b[1]);x+=w*m[0];y+=w*m[1];}
+        const back=matApply(local,x,y);qx=back[0];qy=back[1];
+        if(!Number.isFinite(qx) || !Number.isFinite(qy) || Math.abs(qx)>1e7 || Math.abs(qy)>1e7)throw new Error('Skinned point out of range');
+      }
+      out+=(/[A-Za-z]$/.test(out)?'':' ')+pathNumber(qx)+' '+pathNumber(qy);
+      point++;
+    }
+    return out;
+  }
   // Same deterministic 64-chord arc-length approximation as splinely_document. Budgets count sampled chords
   // (64 per segment, zero-length ones included), independent of the transform. Chord tables are built once per
   // (d, transform) and shared by every binding and runtime (small LRU); a lookup walks the chords like Rust, or
@@ -804,8 +917,40 @@
       if(f.when!=null){const m=machines.find(m=>m.id===f.when.machine);if(!m || !Array.isArray(f.when.states) || !f.when.states.every(s=>m.states.some(st=>st.id===s)))throw new Error('Unknown follower condition: '+f.id);}
       return {...f,mode,strength,max,smoothing,restAngle:f.restAngle==null?0:finite(f.restAngle,'Follower restAngle')};
     });
-    unique([...nodes,...bones,...clips,...machines,...followers,...blendSpaces,...assets,...(project.audioCues || []),...clips.flatMap(c=>c.audioCues || [])].filter(x=>x.id!=null),'global');
-    return {...project,nodes,bones,clips,machines,assets,followers,blendSpaces};
+    const ikConstraints=list(project.ikConstraints).map(ik=>{
+      if(!ik || typeof ik!=='object' || typeof ik.id!=='string' || typeof ik.bone!=='string' || typeof ik.target!=='string')throw new Error('IK constraints need id, bone and target');
+      const chain=ik.chain===undefined?2:ik.chain;
+      if(!Number.isInteger(chain) || chain<1 || chain>IK_MAX_CHAIN)throw new Error('IK '+ik.id+': chain must be 1..'+IK_MAX_CHAIN+' bones');
+      const mix=ik.mix===undefined?1:finite(ik.mix,'IK mix');if(mix<0 || mix>1)throw new Error('IK '+ik.id+': mix must be within 0..1');
+      for(const id of [ik.target,ik.pole])if(id!=null && !boneIds.has(id))throw new Error('IK '+ik.id+': missing bone '+id);
+      if(ik.bendPositive!==undefined && typeof ik.bendPositive!=='boolean')throw new Error('IK '+ik.id+': bendPositive must be boolean');
+      const limits=list(ik.limits).map(l=>{const min=finite(l.min,'IK limit min'),max=finite(l.max,'IK limit max');if(min>max || Math.abs(min)>1e6 || Math.abs(max)>1e6)throw new Error('IK '+ik.id+': invalid limit');return {bone:l.bone,min,max};});
+      const out={id:ik.id,bone:ik.bone,chain,target:ik.target,pole:ik.pole==null?null:ik.pole,bendPositive:ik.bendPositive!==false,mix,limits};
+      const index=new Map(bones.map((b,i)=>[b.id,i])), ids=ikChain(bones,index,out).map(i=>bones[i].id);
+      const root=ids[0], within=id=>{let b=boneById.get(id);for(let n=0;b && n<130;n++){if(b.id===root)return true;b=b.parentId!=null?boneById.get(b.parentId):null;}return false;};
+      for(const id of [out.target,out.pole])if(id!=null && within(id))throw new Error('IK '+ik.id+': '+id+' moves with the chain');
+      for(const l of limits)if(!ids.includes(l.bone))throw new Error('IK '+ik.id+': limit bone '+l.bone+' is not in the chain');
+      return out;
+    });
+    if(ikConstraints.length>IK_MAX_CONSTRAINTS)throw new Error('At most '+IK_MAX_CONSTRAINTS+' IK constraints');
+    if(ikConstraints.length)solveIk(bones,bonePlan(bones),solveBones(bones),ikConstraints);
+    for(const n of nodes) if(n.skin!=null) {
+      const skin=n.skin;
+      if(n.boneId!=null || n.motionPath!=null)throw new Error('Node '+n.id+': a skinned node cannot be bone-bound or follow a motion path');
+      if(!n.kind || n.kind.type!=='path')throw new Error('Node '+n.id+': only paths can be skinned');
+      const {points}=skinTokens(n.kind.d);
+      if(!skin || !Array.isArray(skin.bones) || !skin.bones.length || skin.bones.length>SKIN_MAX_BONES)throw new Error('Node '+n.id+': a skin needs 1..'+SKIN_MAX_BONES+' bones');
+      const seen=new Set();
+      for(const b of skin.bones) {
+        if(!b || !boneIds.has(b.bone) || seen.has(b.bone))throw new Error('Node '+n.id+': missing or repeated skin bone');
+        seen.add(b.bone);
+        if(!Array.isArray(b.bind) || b.bind.length!==3)throw new Error('Node '+n.id+': skin bind must be [x, y, rotation]');
+        b.bind.forEach(v=>finite(v,'Skin bind'));
+        if(!Array.isArray(b.weights) || b.weights.length!==points || !b.weights.every(w=>typeof w==='number' && w>=0 && w<=1))throw new Error('Node '+n.id+': skin weights must be one 0..1 number per path point');
+      }
+    }
+    unique([...nodes,...bones,...clips,...machines,...followers,...blendSpaces,...assets,...ikConstraints,...(project.audioCues || []),...clips.flatMap(c=>c.audioCues || [])].filter(x=>x.id!=null),'global');
+    return {...project,nodes,bones,clips,machines,assets,followers,blendSpaces,ikConstraints};
   }
   function owningSvg(el) {
     for(let n=el;n;n=n.parentNode)if((n.tagName || '').toLowerCase()==='svg')return n;
@@ -883,7 +1028,7 @@
       const base=core ? {x:0,y:0,rotation:0,scaleX:1,scaleY:1,opacity:1,fill:{r:80/255,g:140/255,b:240/255,a:1},...node.transform,...node.style} : {...node.properties};
       if(core) { for(const k of ['width','height','radius','fontSize','d']) if(node.kind[k]!=null) base[k]=node.kind[k]; if(node.gradient) base.gradient=node.gradient; if(node.motionPath) base.motionProgress=node.motionPath.progress===undefined?0:node.motionPath.progress; }
       for(const k of Object.keys(base))base[k]=ownCopy(base[k]);
-      nodes.set(node.id,{id:node.id,el,base,core,visible:node.visible!==false,boneId:node.boneId,gradient:!!(core && node.gradient),original:new Map(),lastKeys:new Set(),spareKeys:new Set(),propsA:null,propsB:null,written:new Map(),lastProps:null,lastReports:null,atRest:false,restPoses:null,natMode:0,natStyle:null});
+      nodes.set(node.id,{id:node.id,el,base,core,visible:node.visible!==false,boneId:node.boneId,skin:node.skin || null,skinMemo:null,gradient:!!(core && node.gradient),original:new Map(),lastKeys:new Set(),spareKeys:new Set(),propsA:null,propsB:null,written:new Map(),lastProps:null,lastReports:null,atRest:false,restPoses:null,natMode:0,natStyle:null});
     }
     // Adapter allows exported elements without a corresponding node descriptor.
     function getNode(id) {
@@ -1237,7 +1382,9 @@
           for(let i=0,j=0;same && i<boneWork.length;i++,j+=3){const b=boneWork[i];same=Object.is(boneSolved[j],b.x) && Object.is(boneSolved[j+1],b.y) && Object.is(boneSolved[j+2],b.rotation);}
           if(same){bonePoses=boneCache.poses;poses=boneCache.map;}
           else {
-            bonePoses=solveBonesPlanned(boneWork,plan); poses=new Map(bonePoses.map(p=>[p.id,p]));
+            bonePoses=solveBonesPlanned(boneWork,plan);
+            if(project.ikConstraints.length)bonePoses=solveIk(boneWork,plan,bonePoses,project.ikConstraints);
+            poses=new Map(bonePoses.map(p=>[p.id,p]));
             for(let i=0,j=0;i<boneWork.length;i++,j+=3){const b=boneWork[i];boneSolved[j]=b.x;boneSolved[j+1]=b.y;boneSolved[j+2]=b.rotation;}
             boneCache={poses:bonePoses,map:poses};
           }
@@ -1252,7 +1399,7 @@
         if(!touched) {
           // Nothing contributed and the node already shows its base (with the same bone poses): only the
           // diagnostics of that application are replayed, exactly as the sameProps() path below would.
-          if(node.atRest && (binding==null || node.restPoses===poses)) {
+          if(node.atRest && ((binding==null && !node.skin) || node.restPoses===poses)) {
             const again=node.lastReports;
             if(again!==null)for(let i=0;i<again.length;i++)rr(again[i]);
             continue;
@@ -1271,6 +1418,15 @@
             const x=finite(unwrap(props.x==null?0:props.x),'Transform x'), y=finite(unwrap(props.y==null?0:props.y),'Transform y');
             props.x=finite(pose.x+c*x-s*y,'Attached x'); props.y=finite(pose.y+s*x+c*y,'Attached y');
             props.rotation=finite(pose.rotation+finite(unwrap(props.rotation==null?0:props.rotation),'Transform rotation'),'Attached rotation');
+          } catch(e) {rr(e);continue;}
+        }
+        if(node.skin) {
+          try {
+            const d=unwrap(props.d), t={x:0,y:0,rotation:0,scaleX:1,scaleY:1};
+            for(const k of transformKeys)if(props[k]!=null)t[k]=finite(unwrap(props[k]),'Transform '+k);
+            const memo=node.skinMemo;
+            if(memo!==null && memo.d===d && memo.poses===poses && memo.x===t.x && memo.y===t.y && memo.rotation===t.rotation && memo.scaleX===t.scaleX && memo.scaleY===t.scaleY)props.d=memo.out;
+            else {const out=skinPath(node.skin,d,t,poses);node.skinMemo={d,poses,...t,out};props.d=out;}
           } catch(e) {rr(e);continue;}
         }
         if(!node.el) {if(!touched){node.atRest=true;node.restPoses=poses;}continue;} // Hidden descriptors remain valid animation/override targets.
@@ -1900,6 +2056,9 @@
         for(let i=0;i<table.length;i++){const t=table[i];add(t.target,t.property,ok && natEligibleTrack(c,t)?{c,t,i,over:c.blendMode!=='additive'}:block);}
       }
       for(const [id,p] of explicit)for(const k of Object.keys(p))add(id,k,block);
+      // IK chains and skins are solved per frame in JS: keep their bone trees and skinned shapes off the native path.
+      for(const ik of project.ikConstraints)for(const id of [ik.bone,ik.target,ik.pole])if(id!=null)add(id,'rotation',block);
+      for(const n of nodes.values())if(n.skin){for(const k of [...transformKeys,'d'])add(n.id,k,block);for(const b of n.skin.bones)add(b.bone,'rotation',block);}
       for(const f of project.followers){if(f.mode==='rotate')add(f.target,'rotation',block);else{add(f.target,'x',block);add(f.target,'y',block);}}
       for(const n of motionNodes) {
         for(const k of ['x','y','rotation','motionProgress'])add(n.id,k,block);

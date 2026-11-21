@@ -178,3 +178,15 @@ test('runtimes in one window share a single requestAnimationFrame loop and keep 
   env.advanceTo(env.time+100);
   assert.equal(env.rafQueue.size,0,'no frame requested after every runtime is destroyed');
 });
+
+test('IK chains stay on the JavaScript path and match it frame by frame',()=>{
+  const ik=()=>project({
+    bones:[...project().bones,{id:'goal',x:16,y:28,rotation:0,length:1}],
+    clips:[...project().clips,{id:'reach',duration:1,looping:true,autoplay:true,tracks:[track({nodeId:'goal'},'x',[16,10,16],1)]}],
+    ikConstraints:[{id:'grab',bone:'arm',chain:2,target:'goal'}],
+  });
+  const m=mount({},{},ik());
+  m.env.advanceTo(m.env.time+300);
+  assert.equal(m.anims('b'),0,'the IK-driven shape is written by JavaScript');
+  compare(()=>{},ik,1500,'ik');
+});

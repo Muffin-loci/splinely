@@ -64,8 +64,8 @@ pub struct IkConstraint {
     /// Optional bone whose world root the joints bend toward.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pole: Option<String>,
-    /// Without a pole: bend joints to the positive side (clockwise on screen,
-    /// y down) of the line from the chain root to the target.
+    /// Without a pole: bend so the joints turn positively (clockwise on
+    /// screen, y down), like `pose_two_bone_ik`.
     #[serde(default = "default_true")]
     pub bend_positive: bool,
     /// 0 = pure FK, 1 = pure IK; rotations are blended along the shortest arc.
