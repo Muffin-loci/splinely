@@ -26,6 +26,8 @@ pub mod plugin;
 mod primitives;
 mod project_file;
 mod render;
+mod rig_edit;
+mod skin;
 mod svg;
 mod svg_convert;
 mod svg_import;
@@ -43,7 +45,7 @@ pub use accessibility::{
     A11yRole, NodeA11y, A11Y_DESCRIPTION_MAX, A11Y_LABEL_MAX, INTERACTIVE_EVENTS,
 };
 pub use animation::{ClipPlayback, EvalIndex, EvaluationContext};
-pub use arrange::{transformed_bounds, AlignEdge, AlignTarget, Axis, Bounds, Stack};
+pub use arrange::{transformed_bounds, AlignEdge, AlignTarget, ArrangePose, Axis, Bounds, Stack};
 pub use behavior::*;
 pub use binary::{
     crc32c, decode_to_value, encode_value, FALLBACK_MAX_VALUES, SPLY_MAGIC, SPLY_MAJOR,
@@ -54,6 +56,8 @@ pub use browser_host::BrowserExportOptions;
 pub use follow::{blend_values, smooth_toward, StateFade};
 pub use groups::group_rig_bone;
 pub use history::*;
+pub use ik::{IK_ITERATIONS, IK_MAX_CHAIN, IK_MAX_CONSTRAINTS};
+pub use skin::{canonical_path, skin_point_count, SKIN_AUTO_INFLUENCES, SKIN_DEFAULT_FALLOFF, SKIN_MAX_BONES};
 pub use model::*;
 pub use morph::morph_paths;
 pub use motion::{MOTION_MAX_CHORDS, MOTION_TOTAL_CHORDS};
