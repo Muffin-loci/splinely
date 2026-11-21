@@ -296,3 +296,105 @@ fn rig_selections_scale_uniformly_and_snap_by_the_root() {
         }
     }
 }
+
+fn chain_editor() -> Editor {
+    let mut e = rig_editor();
+    e.project.bones = vec![
+        Bone {
+            id: "upper".into(),
+            parent_id: None,
+            x: 0.,
+            y: 0.,
+            rotation: 0.,
+            length: 50.,
+        },
+        Bone {
+            id: "lower".into(),
+            parent_id: Some("upper".into()),
+            x: 0.,
+            y: 0.,
+            rotation: 30.,
+            length: 50.,
+        },
+    ];
+    e
+}
+
+#[test]
+fn pinning_and_dragging_the_ik_target_is_one_undo_step_each() {
+    let mut e = chain_editor();
+    e.selected_bone = Some("lower".into());
+    e.ik_chain = 2;
+    e.pin_selected_bone();
+    assert_eq!(e.project.ik_constraints.len(), 1);
+    let target = e.selected_bone.clone().unwrap();
+    let goal = e
+        .project
+        .bones
+        .iter()
+        .find(|b| b.id == target)
+        .unwrap()
+        .clone();
+    let steps = e.history_steps;
+    assert!(e.begin_rig_gesture(Vec2::new(goal.x as f32, goal.y as f32), false));
+    e.rig_gesture_update(Vec2::new(goal.x as f32 - 20., goal.y as f32 + 5.), false);
+    e.finish_rig_gesture();
+    assert_eq!(e.history_steps, steps + 1);
+    let poses = e
+        .project
+        .evaluate_bones(0., &EvaluationContext::default())
+        .unwrap();
+    let lower = poses.iter().find(|p| p.id == "lower").unwrap();
+    let (s, c) = lower.rotation.to_radians().sin_cos();
+    let tip = (lower.x + c * lower.length, lower.y + s * lower.length);
+    assert!(
+        (tip.0 - goal.x + 20.).abs() < 1e-3 && (tip.1 - goal.y - 5.).abs() < 1e-3,
+        "{tip:?}"
+    );
+    assert!(e.history.undo(&mut e.project));
+    assert_eq!(
+        e.project.bones.iter().find(|b| b.id == target).unwrap().x,
+        goal.x
+    );
+}
+
+#[test]
+fn dragging_a_child_joint_turns_its_parent() {
+    let mut e = chain_editor();
+    let joint = e
+        .project
+        .evaluate_bones(0., &EvaluationContext::default())
+        .unwrap()[1]
+        .clone();
+    assert!(e.begin_rig_gesture(Vec2::new(joint.x as f32, joint.y as f32), false));
+    e.rig_gesture_update(Vec2::new(0., 50.), false);
+    e.finish_rig_gesture();
+    assert!((e.project.bones[0].rotation - 90.).abs() < 1e-3);
+}
+
+#[test]
+fn skinning_and_brushing_weights_from_the_bones_tab() {
+    let mut e = chain_editor();
+    e.project.nodes = vec![Node::rect("limb", 0., -5., 100., 10.)];
+    e.selected = Some("limb".into());
+    e.selected_bone = Some("lower".into());
+    e.project.bones[1].rotation = 0.;
+    e.skin_selected();
+    let skin = e.project.nodes[0].skin.clone().expect("skinned");
+    assert_eq!(skin.bones.len(), 2);
+    e.weight_brush = true;
+    e.brush_radius = 30.;
+    e.brush_amount = 0.5;
+    let steps = e.history_steps;
+    assert!(e.begin_rig_gesture(Vec2::new(0., 0.), false));
+    e.rig_gesture_update(Vec2::new(5., 0.), false);
+    e.finish_rig_gesture();
+    assert_eq!(e.history_steps, steps + 1);
+    let after = e.project.nodes[0].skin.clone().unwrap();
+    let lower = |s: &Skin| s.bones.iter().find(|b| b.bone == "lower").unwrap().weights[0];
+    assert!(lower(&after) > lower(&skin));
+    // Alt subtracts again.
+    assert!(e.begin_rig_gesture(Vec2::new(0., 0.), true));
+    e.finish_rig_gesture();
+    assert!(lower(e.project.nodes[0].skin.as_ref().unwrap()) < lower(&after));
+}

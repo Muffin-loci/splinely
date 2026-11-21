@@ -225,6 +225,8 @@ impl Editor {
                 self.key_bone();
             }
             ui.label(tr("Animieren: Pose bei 0 merken, Abspielkopf verschieben, Pose ändern, erneut merken, dann abspielen. „Clip auswerten“ ausschalten, um die Grundpose zu sehen."));
+            self.ik_ui(ui);
+            self.skin_ui(ui);
             ui.collapsing(tr("IK-Pose (zwei Knochen)"), |ui| {
                 ui.label(tr("Unteren Knochen wählen; sein direkter Elternknochen ist der obere, der Gelenkversatz muss 0 sein. Ziel in Szenenkoordinaten. Ändert die Grunddrehungen; zum Animieren beide Knochen merken."));
                 ui.horizontal(|ui| {

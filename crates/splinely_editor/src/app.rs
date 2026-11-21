@@ -19,6 +19,8 @@ mod blend_preview;
 mod blending_ui;
 #[path = "bones.rs"]
 mod bones;
+#[path = "bones_rig.rs"]
+mod bones_rig;
 #[cfg(test)]
 #[path = "bones_tests.rs"]
 mod bones_tests;
@@ -227,6 +229,13 @@ pub struct Editor {
     selected_bone: Option<String>,
     ik_target: [f64; 2],
     ik_bend_positive: bool,
+    /// Chain length for new runtime IK chains (Bones tab).
+    ik_chain: u32,
+    skin_falloff: f64,
+    weight_brush: bool,
+    brush_radius: f64,
+    brush_amount: f64,
+    rig_gesture: Option<bones_rig::RigGesture>,
     fit_requested: bool,
     tab: Tab,
     workspace: Workspace,
@@ -388,6 +397,12 @@ impl Default for Editor {
             selected_bone: None,
             ik_target: [300., 300.],
             ik_bend_positive: true,
+            ik_chain: 2,
+            skin_falloff: SKIN_DEFAULT_FALLOFF,
+            weight_brush: false,
+            brush_radius: 20.,
+            brush_amount: 0.1,
+            rig_gesture: None,
             fit_requested: true,
             tab: Tab::Canvas,
             workspace: Workspace::Design,
@@ -1581,6 +1596,13 @@ impl Editor {
             if self.transform_handles(ui, &response, &painter, origin, &scene) {
                 return;
             }
+            if self.tab == Tab::Bones && !self.preview_mode {
+                self.paint_skin_overlay(&painter, origin, response.hover_pos());
+                if self.rig_canvas(ui, &response, origin) {
+                    self.bone_guides(&painter, origin, None);
+                    return;
+                }
+            }
             let joint_picked = if self.tab == Tab::Bones {
                 let joint_pick = if response.drag_started() {
                     ui.input(|i| i.pointer.press_origin())
@@ -1695,6 +1717,7 @@ impl Editor {
     }
     fn freeze_canvas_gesture(&mut self) {
         self.pointer_hint = None;
+        self.finish_rig_gesture();
         self.cancel_transform();
         // Pending path/pen gestures are speculative; keep the existing Pen draft.
         self.path_drag = None;
