@@ -24,9 +24,9 @@ pub const IK_ITERATIONS: usize = 64;
 /// CCD refinement passes when a joint limit clamps.
 pub const IK_CCD_ITERATIONS: usize = 32;
 /// Longest IK chain.
-pub const IK_MAX_CHAIN: u32 = 32;
+pub const IK_MAX_CHAIN: u32 = crate::LIMITS.ik_chain as u32;
 /// Most IK constraints per project.
-pub const IK_MAX_CONSTRAINTS: usize = 256;
+pub const IK_MAX_CONSTRAINTS: usize = crate::LIMITS.ik_constraints;
 
 type P = (f64, f64);
 

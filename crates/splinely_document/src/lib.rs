@@ -31,8 +31,8 @@ mod primitives;
 mod project_file;
 mod render;
 mod rig_edit;
-mod skin;
 pub mod script;
+mod skin;
 mod svg;
 mod svg_convert;
 mod svg_import;
@@ -74,13 +74,15 @@ pub use follow::{blend_values, smooth_toward, StateFade};
 pub use groups::group_rig_bone;
 pub use history::*;
 pub use ik::{IK_CCD_ITERATIONS, IK_ITERATIONS, IK_MAX_CHAIN, IK_MAX_CONSTRAINTS};
-pub use skin::{canonical_path, skin_point_count, SKIN_AUTO_INFLUENCES, SKIN_DEFAULT_FALLOFF, SKIN_MAX_BONES};
 pub use limits::{Limits, QuotaError, LIMITS};
 pub use model::*;
 pub use morph::{morph_chain, morph_paths, Morph};
 pub use motion::{MOTION_MAX_CHORDS, MOTION_TOTAL_CHORDS};
 pub use project_file::MAX_PROJECT_FILE_BYTES;
 pub use script::Behavior;
+pub use skin::{
+    canonical_path, skin_point_count, SKIN_AUTO_INFLUENCES, SKIN_DEFAULT_FALLOFF, SKIN_MAX_BONES,
+};
 pub use svg::{EmbedFormat, SvgOptions, MAX_SVG_BYTES, MAX_SVG_GROUP_MARKUP_BYTES};
 pub use svg_import::{path_bounds, SvgImportOptions};
 pub use svg_import_report::{

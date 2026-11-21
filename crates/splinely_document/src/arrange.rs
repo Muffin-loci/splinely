@@ -175,6 +175,11 @@ impl Project {
         let mut base = self.clone();
         base.clips.clear();
         base.state_machines.clear();
+        // Everything that plays or references clips goes too, or validation
+        // of the authored pose fails on dangling clip IDs.
+        base.blend_spaces.clear();
+        base.blend_trees.clear();
+        base.behaviors.clear();
         base
     }
 

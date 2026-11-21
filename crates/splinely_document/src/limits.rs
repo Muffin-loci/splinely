@@ -63,7 +63,8 @@ pub struct Limits {
     pub audio_asset_bytes: usize,
     /// Base64 text of all audio assets together.
     pub audio_bytes: usize,
-    /// `data:image/...` URIs inside `rawSvg` (the only place images can be embedded).
+    /// `data:image/...` URIs inside `rawSvg` (the imported source text; drawn
+    /// images live in `imageAssets`, see `image_assets`).
     pub embedded_images: usize,
     /// Bytes of those data URIs together.
     pub embedded_image_bytes: usize,
@@ -78,6 +79,34 @@ pub struct Limits {
     /// Worst-case track samples one frame can need: every clip track plus every
     /// blend-tree leaf track (a clip used by N leaves counts N times).
     pub evaluation_work_per_frame: usize,
+    /// IK chains (`ikConstraints`), solved every frame after forward kinematics.
+    pub ik_constraints: usize,
+    /// Bones in one IK chain (also bounds its joint limits).
+    pub ik_chain: usize,
+    /// Bones influencing one skinned path.
+    pub skin_bones: usize,
+    /// Skin weights over all skinned paths (one per point and skin bone).
+    pub skin_weights: usize,
+    /// Clip paths and masks (`mattes`).
+    pub mattes: usize,
+    /// Member nodes of one matte.
+    pub matte_members: usize,
+    /// Longest chain matte → (matte clip / member effects) → matte.
+    pub matte_depth: usize,
+    /// Filter primitives in one node or group filter.
+    pub filter_primitives: usize,
+    /// Entries of one stroke dash array.
+    pub dashes: usize,
+    /// Embedded raster images (`imageAssets`).
+    pub image_assets: usize,
+    /// Decoded bytes of one image asset.
+    pub image_asset_bytes: usize,
+    /// Decoded bytes of all image assets together.
+    pub image_bytes: usize,
+    /// Longest pixel edge of one image asset.
+    pub image_edge: usize,
+    /// Pixels of one image asset (decoded RGBA stays below 64 MiB).
+    pub image_pixels: usize,
 }
 
 pub const LIMITS: Limits = Limits {
@@ -118,6 +147,20 @@ pub const LIMITS: Limits = Limits {
     raw_svg_bytes: 16 * 1024 * 1024,
     nesting_depth: crate::binary::SPLY_MAX_DEPTH,
     evaluation_work_per_frame: 2_000_000,
+    ik_constraints: 256,
+    ik_chain: 32,
+    skin_bones: 32,
+    skin_weights: 4_000_000,
+    mattes: 4096,
+    matte_members: 4096,
+    matte_depth: 16,
+    filter_primitives: 16,
+    dashes: 64,
+    image_assets: 64,
+    image_asset_bytes: 8 * 1024 * 1024,
+    image_bytes: 32 * 1024 * 1024,
+    image_edge: 8192,
+    image_pixels: 16 * 1024 * 1024,
 };
 
 /// A broken quota: `key` is the `Limits` field (camelCase), `actual` what the
@@ -489,6 +532,8 @@ impl Project {
                 &format!("behavior {}", b.id),
             );
         }
+        self.check_rig_quotas(&mut q);
+        self.check_effect_quotas(&mut q);
         q.at_most(
             "evaluationWorkPerFrame",
             tracks.saturating_add(leaf_tracks),
@@ -500,6 +545,126 @@ impl Project {
             None => Ok(()),
         }
     }
+}
+
+impl Project {
+    /// IK chains and skins (see `ik.rs`, `skin.rs`).
+    fn check_rig_quotas(&self, q: &mut Counter) {
+        let l = LIMITS;
+        q.at_most(
+            "ikConstraints",
+            self.ik_constraints.len(),
+            l.ik_constraints,
+            "project.ikConstraints",
+        );
+        for ik in &self.ik_constraints {
+            let context = || format!("IK constraint {}", ik.id);
+            if ik.chain as usize > l.ik_chain || ik.limits.len() > l.ik_chain {
+                q.at_most(
+                    "ikChain",
+                    (ik.chain as usize).max(ik.limits.len()),
+                    l.ik_chain,
+                    &context(),
+                );
+            }
+        }
+        let mut weights = 0usize;
+        for n in &self.nodes {
+            let Some(skin) = &n.skin else { continue };
+            q.at_most(
+                "skinBones",
+                skin.bones.len(),
+                l.skin_bones,
+                &format!("node {} skin", n.id),
+            );
+            for b in &skin.bones {
+                weights = weights.saturating_add(b.weights.len());
+            }
+            if weights > l.skin_weights || q.error.is_some() {
+                break;
+            }
+        }
+        q.at_most("skinWeights", weights, l.skin_weights, "all skins");
+    }
+
+    /// Mattes, filters, dashes and embedded images (see `effects.rs`).
+    fn check_effect_quotas(&self, q: &mut Counter) {
+        let l = LIMITS;
+        q.at_most("mattes", self.mattes.len(), l.mattes, "project.mattes");
+        for m in &self.mattes {
+            if m.nodes.len() > l.matte_members {
+                q.at_most(
+                    "matteMembers",
+                    m.nodes.len(),
+                    l.matte_members,
+                    &format!("matte {}", m.id),
+                );
+            }
+        }
+        let effects = self
+            .nodes
+            .iter()
+            .map(|n| (n.id.as_str(), n.effects.as_ref()))
+            .chain(
+                self.groups
+                    .iter()
+                    .map(|g| (g.id.as_str(), g.effects.as_ref())),
+            );
+        for (id, e) in effects {
+            if let Some(e) = e {
+                if e.filter.len() > l.filter_primitives {
+                    q.at_most(
+                        "filterPrimitives",
+                        e.filter.len(),
+                        l.filter_primitives,
+                        &format!("{id} filter"),
+                    );
+                }
+            }
+        }
+        for n in &self.nodes {
+            if let Some(s) = &n.stroke_style {
+                if s.dash_array.len() > l.dashes {
+                    q.at_most(
+                        "dashes",
+                        s.dash_array.len(),
+                        l.dashes,
+                        &format!("node {} strokeStyle", n.id),
+                    );
+                }
+            }
+        }
+        q.at_most(
+            "imageAssets",
+            self.image_assets.len(),
+            l.image_assets,
+            "project.imageAssets",
+        );
+        let mut total = 0usize;
+        for a in &self.image_assets {
+            let context = || format!("image asset {}", a.id);
+            let bytes = base64_decoded_len(&a.data_base64);
+            if bytes > l.image_asset_bytes {
+                q.at_most("imageAssetBytes", bytes, l.image_asset_bytes, &context());
+            }
+            total = total.saturating_add(bytes);
+            let edge = a.width.max(a.height) as usize;
+            if edge > l.image_edge {
+                q.at_most("imageEdge", edge, l.image_edge, &context());
+            }
+            let pixels = (a.width as u64 * a.height as u64).min(usize::MAX as u64) as usize;
+            if pixels > l.image_pixels {
+                q.at_most("imagePixels", pixels, l.image_pixels, &context());
+            }
+        }
+        q.at_most("imageBytes", total, l.image_bytes, "all image assets");
+    }
+}
+
+/// Decoded length of canonical base64 text (padding excluded).
+fn base64_decoded_len(text: &str) -> usize {
+    let pad = text.bytes().rev().take(2).filter(|&b| b == b'=').count();
+    (text.len() / 4 * 3).saturating_sub(pad)
 }
 
 /// Deepest nesting of arrays/objects in a JSON value (iterative, no recursion).
