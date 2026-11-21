@@ -477,6 +477,13 @@ fn local_centre(kind: &NodeKind) -> (f64, f64) {
             width,
             height,
             ..
+        }
+        | NodeKind::Image {
+            x,
+            y,
+            width,
+            height,
+            ..
         } => (x + width / 2., y + height / 2.),
         NodeKind::Circle { cx, cy, .. } => (*cx, *cy),
         NodeKind::Text { x, y, .. } => (*x, *y),
@@ -546,7 +553,9 @@ fn centre_pivot(project: &mut Project, index: usize) -> Result<()> {
     }
     let node = &mut project.nodes[index];
     match &mut node.kind {
-        NodeKind::Rect { x, y, .. } | NodeKind::Text { x, y, .. } => {
+        NodeKind::Rect { x, y, .. }
+        | NodeKind::Text { x, y, .. }
+        | NodeKind::Image { x, y, .. } => {
             *x -= cx;
             *y -= cy;
         }
@@ -707,6 +716,29 @@ fn apply_geometry(node: &mut Node, g: Geometry) -> Result<()> {
                 node.original_kind = None;
             }
             node.kind = path_kind(next_d, next_evenodd)?;
+        }
+        NodeKind::Image {
+            x,
+            y,
+            width,
+            height,
+            ..
+        } => {
+            for (field, set) in [
+                ("rx", g.rx.is_some()),
+                ("radius", g.radius.is_some()),
+                ("text", g.text.is_some()),
+                ("font-size", g.font_size.is_some()),
+                ("d", g.d.is_some()),
+            ] {
+                if set {
+                    return Err(unsupported(field));
+                }
+            }
+            *x = g.x.unwrap_or(*x);
+            *y = g.y.unwrap_or(*y);
+            *width = g.width.unwrap_or(*width);
+            *height = g.height.unwrap_or(*height);
         }
     }
     Ok(())
@@ -923,6 +955,7 @@ pub fn run_node(command: NodeCommand) -> Result<Value> {
                         NodeKind::Circle { .. } => "circle",
                         NodeKind::Text { .. } => "text",
                         NodeKind::Path { .. } => "path",
+                        NodeKind::Image { .. } => "image",
                     };
                     json!({
                         "id": n.id,

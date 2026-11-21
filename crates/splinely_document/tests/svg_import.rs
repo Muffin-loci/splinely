@@ -42,23 +42,28 @@ fn vectors_roundtrip_and_animate() {
     assert_eq!(second.nodes.len(), 2);
 }
 #[test]
-fn reject_unsupported_without_partial_success() {
+fn unsupported_parts_are_dropped_or_converted_with_a_report() {
     for body in [
         r#"<rect width="10" height="10"/><image href="https://example.test/x"/>"#,
-        r#"<script>alert(1)</script>"#,
-        r##"<text><textPath href="#p">on a path</textPath></text>"##,
+        r#"<rect width="10" height="10"/><script>alert(1)</script>"#,
+        r##"<rect width="10" height="10"/><text><textPath href="#p">on a path</textPath></text>"##,
         r#"<g opacity=".5"><rect width="10" height="10"/><rect width="10" height="10"/></g>"#,
-        r#"<path fill="url(#gradient)" d="M0 0L10 0L10 10Z"/>"#,
-        r#"<path onclick="evil()" d="M0 0L10 0Z"/>"#,
-        r#"<foreignObject/>"#,
-        r#"<rect width="10" height="10" style="clip-path:inset(2px)"/>"#,
+        r#"<path onclick="evil()" d="M0 0L10 0L10 10Z"/>"#,
+        r#"<rect width="10" height="10"/><foreignObject/>"#,
         r#"<rect width="10" height="10" style="vector-effect:non-scaling-stroke" transform="scale(2)" stroke="black"/>"#,
     ] {
-        assert!(Project::from_svg(&svg(body)).is_err(), "{body}");
+        let out = Project::from_svg_report(&svg(body)).unwrap_or_else(|e| panic!("{body}: {e}"));
+        assert!(!out.project.nodes.is_empty(), "{body}");
     }
+    // Group opacity over several shapes becomes a group effect.
+    let p = Project::from_svg(&svg(
+        r#"<g opacity=".5"><rect width="10" height="10"/><rect width="10" height="10"/></g>"#,
+    ))
+    .unwrap();
+    assert_eq!(p.groups[0].effects.as_ref().unwrap().opacity, 0.5);
     assert!(Project::from_svg("<svg xmlns='urn:wrong'/>").is_err());
     assert!(Project::from_svg(
-        "<!DOCTYPE svg [<!ENTITY a 'x'>]><svg xmlns='http://www.w3.org/2000/svg'/>"
+        "<!DOCTYPE svg [<!ENTITY % a 'x'>]><svg xmlns='http://www.w3.org/2000/svg'/>"
     )
     .is_err());
 }

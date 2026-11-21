@@ -40,6 +40,12 @@ pub struct Project {
     /// resulting visual document, used to show when the two disagree later.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub svg_import: Option<SvgImportInfo>,
+    /// Clip paths and masks referenced by `Effects::clip` / `Effects::mask`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mattes: Vec<Matte>,
+    /// Embedded raster images drawn by `image` nodes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub image_assets: Vec<ImageAsset>,
 }
 
 /// Import baseline (see `Project::source_sync`). Hashes are non-cryptographic
@@ -122,6 +128,9 @@ pub struct Group {
     /// group itself is animated (see `Project::rig_group`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rig: Option<GroupRig>,
+    /// Clip, mask, filter, opacity and blend mode of the whole group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effects: Option<Effects>,
 }
 
 /// Hidden bone chain that animates a group as one piece. At rest it changes
@@ -165,6 +174,8 @@ impl Default for Project {
             guides: vec![],
             followers: vec![],
             svg_import: None,
+            mattes: vec![],
+            image_assets: vec![],
         }
     }
 }
@@ -198,6 +209,12 @@ pub struct Node {
     /// (see `accessibility.rs`); omitted when empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub a11y: Option<NodeA11y>,
+    /// Clip, mask, filter and blend mode (see `Effects`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effects: Option<Effects>,
+    /// Caps, joins, miter limit and dashes of the stroke.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_style: Option<StrokeStyle>,
     #[serde(default)]
     pub transform: Transform,
     #[serde(default)]
@@ -256,6 +273,8 @@ impl Node {
             gradient: None,
             motion_path: None,
             a11y: None,
+            effects: None,
+            stroke_style: None,
             transform: Transform::default(),
             style: Style::default(),
             kind,
@@ -294,6 +313,14 @@ pub enum NodeKind {
         y: f64,
         text: String,
         font_size: f64,
+    },
+    /// Raster image of `Project::image_assets`, stretched into the box.
+    Image {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        asset_id: String,
     },
 }
 /// Local rig geometry: children are offset from their parent's tip.
@@ -679,4 +706,251 @@ pub struct AudioCue {
     pub offset: f64,
     pub duration: Option<f64>,
     pub volume: f64,
+}
+
+/// Clip path or mask shared by nodes and groups (`Effects::clip` / `Effects::mask`).
+/// Member nodes are ordinary, animatable nodes that are drawn **only** inside the
+/// matte (never in the scene). Geometry is in scene coordinates.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Matte {
+    pub id: String,
+    #[serde(default)]
+    pub kind: MatteKind,
+    /// Member node IDs in drawing order (clip: union of their outlines).
+    pub nodes: Vec<String>,
+    /// Mask only: scene-space rectangle `[x, y, width, height]` outside of which
+    /// everything is masked away; the whole canvas (with a margin) when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<[f64; 4]>,
+    /// Clip matte applied to this matte itself (intersection of both).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MatteKind {
+    /// SVG `<clipPath>`: inside the members' outlines (their fill rule) is kept.
+    #[default]
+    Clip,
+    /// SVG `<mask>`: the members' luminance times alpha scales the opacity.
+    Luminance,
+    /// SVG `<mask style="mask-type:alpha">`: the members' alpha scales the opacity.
+    Alpha,
+}
+
+/// Rendering effects of a node or group. Order as in SVG: filter, then clip,
+/// then mask, then (group) opacity and blend mode.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Effects {
+    /// Matte of kind `clip`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<String>,
+    /// Matte of kind `luminance` or `alpha`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<String>,
+    /// Filter primitive chain (SVG `<filter>` subset), applied first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub filter: Vec<FilterPrimitive>,
+    /// Scene-space filter region `[x, y, width, height]`; when absent the
+    /// shape's bounding box grown by 50 % on every side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter_region: Option<[f64; 4]>,
+    /// Groups only: opacity of the whole group as one layer (0..1).
+    #[serde(default = "effects_one", skip_serializing_if = "effects_is_one")]
+    pub opacity: f64,
+    /// CSS `mix-blend-mode` with the backdrop (`normal` when absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blend: Option<BlendEffect>,
+}
+
+impl Default for Effects {
+    fn default() -> Self {
+        Self {
+            clip: None,
+            mask: None,
+            filter: vec![],
+            filter_region: None,
+            opacity: 1.,
+            blend: None,
+        }
+    }
+}
+
+fn effects_one() -> f64 {
+    1.
+}
+fn effects_is_one(v: &f64) -> bool {
+    *v == 1.
+}
+
+/// Separable and non-separable blend modes of CSS compositing (SVG `mix-blend-mode`, `feBlend`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BlendEffect {
+    Normal,
+    Multiply,
+    Screen,
+    Overlay,
+    Darken,
+    Lighten,
+    ColorDodge,
+    ColorBurn,
+    HardLight,
+    SoftLight,
+    Difference,
+    Exclusion,
+    Hue,
+    Saturation,
+    Color,
+    Luminosity,
+}
+
+impl BlendEffect {
+    pub fn css(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Multiply => "multiply",
+            Self::Screen => "screen",
+            Self::Overlay => "overlay",
+            Self::Darken => "darken",
+            Self::Lighten => "lighten",
+            Self::ColorDodge => "color-dodge",
+            Self::ColorBurn => "color-burn",
+            Self::HardLight => "hard-light",
+            Self::SoftLight => "soft-light",
+            Self::Difference => "difference",
+            Self::Exclusion => "exclusion",
+            Self::Hue => "hue",
+            Self::Saturation => "saturation",
+            Self::Color => "color",
+            Self::Luminosity => "luminosity",
+        }
+    }
+}
+
+/// One filter primitive. `in`/`in2` name `SourceGraphic`, `SourceAlpha` or the
+/// `result` of an earlier primitive; empty `in` = previous result (or the source).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterPrimitive {
+    #[serde(rename = "in", default, skip_serializing_if = "String::is_empty")]
+    pub input: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub result: String,
+    /// `color-interpolation-filters: sRGB` (default `linearRGB`, as in SVG).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub srgb: bool,
+    #[serde(flatten)]
+    pub kind: FilterKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum FilterKind {
+    /// `feGaussianBlur` (standard deviations in scene units).
+    GaussianBlur { std_dev_x: f64, std_dev_y: f64 },
+    /// `feOffset`.
+    Offset { dx: f64, dy: f64 },
+    /// `feDropShadow`: blurred, offset, coloured copy under the input.
+    DropShadow {
+        dx: f64,
+        dy: f64,
+        std_dev_x: f64,
+        std_dev_y: f64,
+        color: Color,
+    },
+    /// `feFlood` (fills the filter region).
+    Flood { color: Color },
+    /// `feColorMatrix type="matrix"`: 20 values, row-major 4x5.
+    ColorMatrix { values: Vec<f64> },
+    /// `feColorMatrix type="saturate"` (0 = grey, 1 = unchanged).
+    Saturate { value: f64 },
+    /// `feColorMatrix type="hueRotate"`.
+    HueRotate { degrees: f64 },
+    /// `feColorMatrix type="luminanceToAlpha"`.
+    LuminanceToAlpha,
+    /// Alpha multiplied by `value` (a `feColorMatrix` that only scales alpha).
+    Opacity { value: f64 },
+    /// `feBlend` of `in` over `in2`.
+    Blend { in2: String, mode: BlendEffect },
+    /// `feComposite`.
+    Composite {
+        in2: String,
+        operator: CompositeOperator,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        k: Option<[f64; 4]>,
+    },
+    /// `feMerge`: inputs painted in order.
+    Merge { inputs: Vec<String> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CompositeOperator {
+    Over,
+    In,
+    Out,
+    Atop,
+    Xor,
+    /// `k1*i1*i2 + k2*i1 + k3*i2 + k4` with `k`.
+    Arithmetic,
+}
+
+/// Stroke details beyond colour and width.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StrokeStyle {
+    #[serde(default)]
+    pub line_cap: LineCap,
+    #[serde(default)]
+    pub line_join: LineJoin,
+    /// SVG `stroke-miterlimit` (>= 1; default 4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub miter_limit: Option<f64>,
+    /// SVG `stroke-dasharray` (nonnegative, not all zero; empty = solid).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dash_array: Vec<f64>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub dash_offset: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LineCap {
+    #[default]
+    Butt,
+    Round,
+    Square,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LineJoin {
+    #[default]
+    Miter,
+    Round,
+    Bevel,
+}
+
+/// Embedded raster image (PNG, JPEG or WebP) drawn by `image` nodes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageAsset {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// `image/png`, `image/jpeg` or `image/webp`.
+    pub mime_type: String,
+    /// Pixel size; must match the encoded image.
+    pub width: u32,
+    pub height: u32,
+    /// Canonical RFC 4648 base64 of the encoded file.
+    pub data_base64: String,
 }

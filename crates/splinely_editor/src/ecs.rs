@@ -41,6 +41,12 @@ pub enum Shape {
         text: String,
         size: f32,
     },
+    /// Raster image of `Project::image_assets` drawn into a `width` x `height` box.
+    Image {
+        width: f32,
+        height: f32,
+        asset_id: String,
+    },
 }
 
 #[derive(Resource, Default)]

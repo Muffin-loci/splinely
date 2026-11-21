@@ -294,6 +294,18 @@ impl Editor {
                     ui.text_edit_multiline(text);
                     number(ui, tr("Schriftgröße"), font_size);
                 }
+                NodeKind::Image {
+                    x,
+                    y,
+                    width,
+                    height,
+                    ..
+                } => {
+                    number(ui, "X", x);
+                    number(ui, "Y", y);
+                    number(ui, tr("Breite"), width);
+                    number(ui, tr("Höhe"), height);
+                }
             });
             if ui
                 .add_enabled(

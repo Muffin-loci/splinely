@@ -105,6 +105,7 @@ impl Project {
                 .unwrap_or_else(|| self.unused_group_name()),
             parent_id: common.last().cloned(),
             rig: None,
+            effects: None,
         });
         for (node, path) in ids.iter().zip(&paths) {
             match path.get(depth) {
@@ -250,6 +251,7 @@ impl Project {
                             name,
                             parent_id: parent.clone(),
                             rig: None,
+                            effects: None,
                         });
                         mapping.insert(old, new.clone());
                         new
@@ -610,12 +612,14 @@ mod tests {
                 name: String::new(),
                 parent_id: Some("g2".into()),
                 rig: None,
+                effects: None,
             },
             Group {
                 id: "g2".into(),
                 name: String::new(),
                 parent_id: Some("g1".into()),
                 rig: None,
+                effects: None,
             },
         ];
         assert!(cyclic.validate().is_err());
@@ -625,6 +629,7 @@ mod tests {
             name: String::new(),
             parent_id: None,
             rig: None,
+            effects: None,
         }];
         assert!(
             clash.validate().is_err(),
