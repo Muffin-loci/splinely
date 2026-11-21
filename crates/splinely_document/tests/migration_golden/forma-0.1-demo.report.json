@@ -2,7 +2,7 @@
   "fromSchemaVersion": 1,
   "toSchemaVersion": 1,
   "detectedRevision": "forma01",
-  "detectedLabel": "Forma 0.1",
+  "detectedLabel": "Forma 0.1 (forma script global)",
   "applied": [
     {
       "id": "speech-removed",

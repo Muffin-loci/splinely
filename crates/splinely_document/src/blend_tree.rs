@@ -942,3 +942,31 @@ impl Project {
         Ok(())
     }
 }
+
+/// Effective weight of every clip leaf (product of the weights on its path),
+/// in depth-first order, for inspection tools.
+pub fn leaf_weights(
+    project: &Project,
+    tree: &BlendTree,
+    variables: &BTreeMap<String, serde_json::Value>,
+) -> Vec<(String, f64)> {
+    let index = EvalIndex::build(project);
+    let eval = TreeEval {
+        project,
+        index: &index,
+        variables,
+        under: (&project.nodes, &project.bones),
+        time: 0.0,
+        phases: HashMap::new(),
+    };
+    let mut out: Vec<(String, f64)> = eval
+        .leaf_weights(&tree.root)
+        .into_iter()
+        .filter_map(|(leaf, w)| match leaf {
+            BlendNode::Clip { clip_id, .. } => Some((clip_id.clone(), w)),
+            _ => None,
+        })
+        .collect();
+    out.reverse();
+    out
+}

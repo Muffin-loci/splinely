@@ -3943,6 +3943,7 @@ dependencies = [
  "serde",
  "serde_json",
  "splinely_document",
+ "splinely_native_plugin",
  "svgtypes",
  "tempfile",
 ]
@@ -3974,6 +3975,17 @@ dependencies = [
  "serde",
  "serde_json",
  "splinely_document",
+]
+
+[[package]]
+name = "splinely_native_plugin"
+version = "0.5.5"
+dependencies = [
+ "libloading",
+ "serde",
+ "serde_json",
+ "splinely_document",
+ "tempfile",
 ]
 
 [[package]]
