@@ -804,10 +804,18 @@ pub fn sync_group_durations(
     tree: &BlendTree,
     variables: &BTreeMap<String, serde_json::Value>,
 ) -> BTreeMap<String, f64> {
-    let index = EvalIndex::build(project);
+    sync_group_durations_indexed(project, &EvalIndex::build(project), tree, variables)
+}
+/// `sync_group_durations` with a prebuilt index (hosts that tick repeatedly).
+pub fn sync_group_durations_indexed(
+    project: &Project,
+    index: &EvalIndex,
+    tree: &BlendTree,
+    variables: &BTreeMap<String, serde_json::Value>,
+) -> BTreeMap<String, f64> {
     let eval = TreeEval {
         project,
-        index: &index,
+        index,
         variables,
         under: (&project.nodes, &project.bones),
         time: 0.0,
