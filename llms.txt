@@ -66,6 +66,12 @@ glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+).
   project's custom JavaScript. The same applies to `export --plugin DIR`, which
   embeds a plugin's runtime JavaScript (hash-pinned, not a sandbox); `plugin apply`
   and `plugin validate` only touch declarative project data and are safe.
+- Never run `splinely-cli native-plugin trust` or `native-plugin run` on your own:
+  compiled plugins are native code with the user's rights. Only do it when the
+  user explicitly asks and has reviewed the library (`native-plugin inspect` is safe).
+- For logic that must work everywhere, write behavior scripts (`splinely-cli behavior`)
+  instead of custom JavaScript; for locomotion-style mixing use `splinely-cli blend-tree`.
+  Older or foreign project files: `splinely-cli migrate FILE` reports what changes.
 - If a command fails with error code `internal_error`, Splinely itself crashed.
   Tell the user and show them the `reportUrl` (a pre-filled GitHub issue they
   may submit). Never submit it yourself.
@@ -75,6 +81,8 @@ glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+).
 ## Links
 
 - Plugins (editor + browser-runtime parts, trust model): https://github.com/wasser-quest/splinely/blob/main/docs/plugins.md
+- Behavior scripts (portable logic, sandbox limits): https://github.com/wasser-quest/splinely/blob/main/docs/behaviors.md
+- Blending, blend spaces and blend trees: https://github.com/wasser-quest/splinely/blob/main/BLENDING_SPEC.md
 - Repository: https://github.com/wasser-quest/splinely
 - Releases: https://github.com/wasser-quest/splinely/releases
 - CLI reference: https://github.com/wasser-quest/splinely/blob/main/CLI.md
