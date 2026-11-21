@@ -1,0 +1,22 @@
+{
+  "variables": {"speed": 0.5, "lit": false, "mode": "idle", "count": 3},
+  "states": {"face": "smile"},
+  "cases": [
+    {"name": "start rule sets and reads back", "source": "on start { set speed = 1 + 2 * 3; set count = speed / 2; }", "trigger": "start"},
+    {"name": "frame with dt, when guard and min", "source": "on frame when speed > 0 { set speed = max(0, speed - dt * 2); if speed < 0.4 { play walk; } else { stop walk; } }", "trigger": "frame", "dt": 0.1},
+    {"name": "event target matching", "source": "on click(btn) { emit greet(btn); } on click { emit any; } on click(other) { emit never; }", "trigger": "click:btn"},
+    {"name": "fade clamps and defaults", "source": "on start { fade walk to 2 over 0.5; fade walk to -1; }", "trigger": "start"},
+    {"name": "prop clamps opacity and sizes", "source": "on start { prop dot.opacity = 3; prop dot.radius = -4; prop dot.x = 12.5; }", "trigger": "start"},
+    {"name": "math builtins", "source": "on start { set count = round(-2.5) + floor(1.7) + ceil(1.2) + abs(-1) + sqrt(16) + sign(-3) + clamp(5, 0, 2) + lerp(0, 10, 0.25) + sin(90) + cos(0) + min(3, 1, 2) + 7 % 4 + 1 / 0; }", "trigger": "start"},
+    {"name": "booleans, strings and state()", "source": "on start { set lit = !lit && true; if state(face) == \"smile\" && mode != \"run\" { set mode = \"happy\"; } }", "trigger": "start"},
+    {"name": "else if chain", "source": "on start { if count > 5 { set mode = \"a\"; } else if count > 2 { set mode = \"b\"; } else { set mode = \"c\"; } }", "trigger": "start"},
+    {"name": "sound and emit", "source": "on \"clip.end\"(walk) { sound beep; emit done; }", "trigger": "clip.end:walk"},
+    {"name": "runtime type error stops the run", "source": "on start { set count = 1; set count = mode * 2; set count = 5; }", "trigger": "start"},
+    {"name": "step budget", "source": "on start { set count = 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1; set count = 2; }", "trigger": "start", "budget": 10},
+    {"name": "unknown variable", "source": "on start { set count = ghost; }", "trigger": "start"},
+    {"name": "syntax: unknown function", "source": "on start { set count = fetch(1); }", "trigger": "start"},
+    {"name": "syntax: missing semicolon line", "source": "on start {\n  set count = 1\n}", "trigger": "start"},
+    {"name": "syntax: string escape", "source": "on start { set mode = \"a\\\"b\"; }", "trigger": "start"},
+    {"name": "syntax: too deep", "source": "on start { set count = ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))); }", "trigger": "start"}
+  ]
+}

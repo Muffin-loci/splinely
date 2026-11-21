@@ -650,6 +650,7 @@
   function normalize(project) {
     if (!project || typeof project !== 'object' || Array.isArray(project)) throw new Error('Project must be an object');
     if (project.schemaVersion != null && project.schemaVersion !== 1) throw new Error('Unsupported schemaVersion: ' + project.schemaVersion);
+    checkQuotas(project);
     const unique = (items, label) => {
       const ids=new Set(); for (const x of items) { if (typeof x.id !== 'string' || !x.id || ids.has(x.id)) throw new Error('Missing or duplicate ' + label + ' id: ' + x.id); ids.add(x.id); } return items;
     };
@@ -804,8 +805,313 @@
       if(f.when!=null){const m=machines.find(m=>m.id===f.when.machine);if(!m || !Array.isArray(f.when.states) || !f.when.states.every(s=>m.states.some(st=>st.id===s)))throw new Error('Unknown follower condition: '+f.id);}
       return {...f,mode,strength,max,smoothing,restAngle:f.restAngle==null?0:finite(f.restAngle,'Follower restAngle')};
     });
-    unique([...nodes,...bones,...clips,...machines,...followers,...blendSpaces,...assets,...(project.audioCues || []),...clips.flatMap(c=>c.audioCues || [])].filter(x=>x.id!=null),'global');
-    return {...project,nodes,bones,clips,machines,assets,followers,blendSpaces};
+    const blendTrees=normalizeTrees(project,clips,new Set([...nodes.map(n=>n.id),...bones.map(b=>b.id),...list(project.groups).filter(g=>g).map(g=>g.id)]));
+    const behaviors=normalizeBehaviors(project,clips,nodes,bones,assets);
+    unique([...nodes,...bones,...clips,...machines,...followers,...blendSpaces,...blendTrees,...behaviors,...assets,...(project.audioCues || []),...clips.flatMap(c=>c.audioCues || [])].filter(x=>x.id!=null),'global');
+    return {...project,nodes,bones,clips,machines,assets,followers,blendSpaces,blendTrees,behaviors};
+  }
+  // ---- Resource quotas (mirror crates/splinely_document/src/limits.rs; a Rust test compares the numbers) ----
+  const LIMITS={nodes:100000,bones:100000,groups:100000,clips:10000,tracks:200000,keyframesPerTrack:100000,keyframes:1000000,stateMachines:1000,states:10000,transitions:50000,variables:10000,blendSpaces:1000,blendTrees:1000,blendTreeNodes:1024,blendTreeDepth:32,behaviors:256,behaviorSourceBytes:65536,followers:10000,audioAssets:256,audioCues:10000,audioAssetBytes:33554432,audioBytes:50331648,textBytes:65536,customJsBytes:4194304,rawSvgBytes:16777216,evaluationWorkPerFrame:2000000};
+  const quotaError=(key,actual,where)=>new Error('resource quota exceeded: '+key+' '+actual+' > '+LIMITS[key]+' ('+where+')');
+  const quota=(key,actual,where)=>{if(actual>LIMITS[key])throw quotaError(key,actual,where);};
+  const utf8Length=s=>{let n=0;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);if(c<0x80)n++;else if(c<0x800)n+=2;else if(c>=0xd800 && c<0xdc00){n+=4;i++;}else n+=3;}return n;};
+  function checkQuotas(project) {
+    const arr=v=>Array.isArray(v)?v:[];
+    quota('nodes',arr(project.nodes).length,'project.nodes');quota('bones',arr(project.bones).length,'project.bones');
+    quota('groups',arr(project.groups).length,'project.groups');quota('clips',arr(project.clips).length,'project.clips');
+    quota('stateMachines',arr(project.stateMachines).length,'project.stateMachines');
+    quota('variables',Object.keys(project.variables || {}).length,'project.variables');
+    quota('blendSpaces',arr(project.blendSpaces).length,'project.blendSpaces');quota('blendTrees',arr(project.blendTrees).length,'project.blendTrees');
+    quota('behaviors',arr(project.behaviors).length,'project.behaviors');quota('followers',arr(project.followers).length,'project.followers');
+    quota('audioAssets',arr(project.audioAssets).length,'project.audioAssets');
+    if(typeof project.customJs==='string')quota('customJsBytes',project.customJs.length,'project.customJs');
+    if(typeof project.rawSvg==='string')quota('rawSvgBytes',project.rawSvg.length,'project.rawSvg');
+    let tracks=0,keys=0,cues=arr(project.audioCues).length;
+    for(const c of arr(project.clips)){const t=arr(c && c.tracks);tracks+=t.length;cues+=arr(c && c.audioCues).length;for(const tr of t){const k=arr(tr && tr.keyframes).length;quota('keyframesPerTrack',k,'clip '+(c && c.id));keys+=k;}}
+    quota('tracks',tracks,'all clips');quota('keyframes',keys,'all clips');quota('audioCues',cues,'project and clip cues');
+    let states=0,transitions=0;for(const m of arr(project.stateMachines)){states+=arr(m && m.states).length;transitions+=arr(m && m.transitions).length;}
+    quota('states',states,'all machines');quota('transitions',transitions,'all machines');
+    for(const n of arr(project.nodes))if(n && n.kind && n.kind.type==='text' && typeof n.kind.text==='string')quota('textBytes',utf8Length(n.kind.text),'node '+n.id);
+    let audio=0;for(const a of arr(project.audioAssets)){const d=a && (a.dataBase64 || a.data);if(typeof d==='string'){quota('audioAssetBytes',d.length,'audio asset '+a.id);audio+=d.length;}}
+    quota('audioBytes',audio,'all audio assets');
+    for(const b of arr(project.behaviors))if(b && typeof b.source==='string')quota('behaviorSourceBytes',utf8Length(b.source),'behavior '+b.id);
+    return tracks;
+  }
+  // ---- Blend trees (mirror crates/splinely_document/src/blend_tree.rs) ----
+  const TREE_KEYS={clip:['type','clipId','speed','syncGroup'],blend1d:['type','parameter','children'],blend2d:['type','parameters','children'],additive:['type','base','additive','weight','weightParameter'],layers:['type','layers']};
+  const ID_RE=/^[A-Za-z_][A-Za-z0-9_.-]*$/;
+  function treeChildren(n) {
+    if(n.type==='blend1d' || n.type==='blend2d')return n.children.map(c=>c.node);
+    if(n.type==='additive')return [n.base,n.additive];
+    if(n.type==='layers')return n.layers.map(l=>l.node);
+    return [];
+  }
+  function blend1dWeights(positions,value) {
+    const order=positions.map((_,i)=>i).sort((a,b)=>positions[a]-positions[b]), w=positions.map(()=>0);
+    if(!order.length)return w;
+    const first=order[0],last=order[order.length-1];
+    if(value<=positions[first])w[first]=1;
+    else if(value>=positions[last])w[last]=1;
+    else for(let k=0;k+1<order.length;k++){const a=order[k],b=order[k+1];if(value>=positions[a] && value<=positions[b]){const t=(value-positions[a])/(positions[b]-positions[a]);w[a]=1-t;w[b]=t;break;}}
+    return w;
+  }
+  function blend2dWeights(positions,p) {
+    const d=positions.map(q=>(q[0]-p[0])**2+(q[1]-p[1])**2), nearest=Math.min(...d);
+    if(nearest===0){const hit=d.indexOf(0);return d.map((_,i)=>i===hit?1:0);}
+    const raw=d.map(x=>nearest/x), sum=raw.reduce((a,b)=>a+b,0);return raw.map(x=>x/sum);
+  }
+  const treeNumber=(get,name)=>{const v=get(name);return typeof v==='number' && Number.isFinite(v) && Math.abs(v)<=1e7?v:0;};
+  const treeWeightOf=(get,w,p)=>p===undefined?(w===undefined?1:w):clamp(treeNumber(get,p),0,1);
+  function treeChildWeights(n,get) {
+    if(n.type==='blend1d')return blend1dWeights(n.children.map(c=>c.position),treeNumber(get,n.parameter));
+    if(n.type==='blend2d')return blend2dWeights(n.children.map(c=>c.position),[treeNumber(get,n.parameters[0]),treeNumber(get,n.parameters[1])]);
+    if(n.type==='additive')return [1,treeWeightOf(get,n.weight,n.weightParameter)];
+    if(n.type==='layers')return n.layers.map((l,i)=>i===0?1:treeWeightOf(get,l.weight,l.weightParameter));
+    return [];
+  }
+  function treeLeaves(root,get) {
+    const out=[],stack=[[root,1]];
+    while(stack.length){const [n,w]=stack.pop();if(n.type==='clip'){out.push([n,w]);continue;}const ch=treeChildren(n),cw=treeChildWeights(n,get);ch.forEach((c,i)=>stack.push([c,w*cw[i]]));}
+    return out;
+  }
+  // Sync-group length: weight-averaged member durations (duration / speed), plain mean when every weight is 0.
+  function syncLengths(root,get,durationOf) {
+    const sums=new Map();
+    for(const [leaf,w] of treeLeaves(root,get)){
+      if(leaf.syncGroup===undefined)continue;
+      const d=durationOf(leaf.clipId)/(leaf.speed===undefined?1:leaf.speed);
+      let e=sums.get(leaf.syncGroup);if(!e)sums.set(leaf.syncGroup,e=[0,0,0,0]);
+      if(w>0){e[0]+=w*d;e[1]+=w;}e[2]+=d;e[3]++;
+    }
+    const out=new Map();for(const [g,e] of sums)out.set(g,e[1]>0?e[0]/e[1]:e[2]/e[3]);return out;
+  }
+  function normalizeTrees(project,clips,ids) {
+    const v=project.blendTrees;if(v===undefined)return [];
+    if(!Array.isArray(v))throw new Error('blendTrees must be an array');
+    const clipById=new Map(clips.map(c=>[c.id,c])), spaceClips=new Set((project.blendSpaces || []).flatMap(s=>(s.samples || []).map(x=>x.clipId)));
+    const vars=project.variables || {}, unit=(w,what)=>{if(typeof w!=='number' || !Number.isFinite(w) || w<0 || w>1)throw new Error(what+' must be 0..1');};
+    const param=(tree,name)=>{const x=vars[name];if(typeof name!=='string' || typeof x!=='number' || !Number.isFinite(x) || Math.abs(x)>1e7)throw new Error('blend tree '+tree+': parameter '+name+' must be a declared numeric variable within +/- 10000000');};
+    return v.map(t=>{
+      if(!t || typeof t!=='object' || Object.keys(t).some(k=>!['id','autoplay','weight','root'].includes(k)) || typeof t.id!=='string' || !ID_RE.test(t.id))throw new Error('Invalid blend tree fields or ID');
+      const weight=t.weight===undefined?1:t.weight;unit(weight,'blend tree '+t.id+': weight');
+      if(t.autoplay!==undefined && typeof t.autoplay!=='boolean')throw new Error('blend tree '+t.id+': autoplay must be boolean');
+      let count=0;const stack=[[t.root,1,false]];
+      while(stack.length){
+        const [n,depth,additive]=stack.pop();count++;
+        quota('blendTreeNodes',count,'blend tree '+t.id);quota('blendTreeDepth',depth,'blend tree '+t.id);
+        if(!n || typeof n!=='object' || !TREE_KEYS[n.type] || Object.keys(n).some(k=>!TREE_KEYS[n.type].includes(k)))throw new Error('blend tree '+t.id+': invalid node');
+        if(n.type==='clip'){
+          const c=clipById.get(n.clipId);if(!c)throw new Error('blend tree '+t.id+': unknown clip '+n.clipId);
+          if(c.autoplay)throw new Error('blend tree '+t.id+': clip '+n.clipId+' is autoplay; tree clips must not also play on their own');
+          if(spaceClips.has(n.clipId))throw new Error('blend tree '+t.id+': clip '+n.clipId+' already belongs to a blend space');
+          const speed=n.speed===undefined?1:n.speed;if(typeof speed!=='number' || !(speed>0) || speed>100)throw new Error('blend tree '+t.id+': leaf speed must be in (0, 100]');
+          if(n.syncGroup!==undefined && (typeof n.syncGroup!=='string' || !ID_RE.test(n.syncGroup)))throw new Error('blend tree '+t.id+': invalid sync group');
+          if(additive && c.tracks.some(x=>x.property==='gradient' || x.property==='d'))throw new Error('blend tree '+t.id+': clip '+n.clipId+': additive branches support numeric and RGBA tracks only');
+        } else if(n.type==='blend1d' || n.type==='blend2d'){
+          const two=n.type==='blend2d';
+          if(two){if(!Array.isArray(n.parameters) || n.parameters.length!==2 || n.parameters[0]===n.parameters[1])throw new Error('blend tree '+t.id+': blend2d needs two distinct parameters');n.parameters.forEach(p=>param(t.id,p));}
+          else param(t.id,n.parameter);
+          if(!Array.isArray(n.children) || !n.children.length || n.children.length>256)throw new Error('blend tree '+t.id+': '+n.type+' needs 1..256 children');
+          n.children.forEach((c,i)=>{
+            if(!c || typeof c!=='object' || Object.keys(c).some(k=>!['position','node'].includes(k)))throw new Error('blend tree '+t.id+': invalid child');
+            const p=two?c.position:[c.position,0];
+            if(two && (!Array.isArray(p) || p.length!==2))throw new Error('blend tree '+t.id+': blend2d position out of range');
+            if(!p.every(x=>typeof x==='number' && Number.isFinite(x) && Math.abs(x)<=1e7))throw new Error('blend tree '+t.id+': '+n.type+' position out of range');
+            for(const o of n.children.slice(0,i)){const q=two?o.position:[o.position,0];if(two?(q[0]-p[0])**2+(q[1]-p[1])**2<=1e-12:Math.abs(q[0]-p[0])<=1e-6)throw new Error('blend tree '+t.id+': positions must be more than 0.000001 apart');}
+            stack.push([c.node,depth+1,additive]);
+          });
+        } else if(n.type==='additive'){
+          unit(n.weight===undefined?1:n.weight,'blend tree '+t.id+': weights');if(n.weightParameter!==undefined)param(t.id,n.weightParameter);
+          stack.push([n.base,depth+1,additive]);stack.push([n.additive,depth+1,true]);
+        } else {
+          if(!Array.isArray(n.layers) || !n.layers.length || n.layers.length>64)throw new Error('blend tree '+t.id+': layers needs 1..64 layers');
+          n.layers.forEach((l,i)=>{
+            if(!l || typeof l!=='object' || Object.keys(l).some(k=>!['node','weight','weightParameter','mode','mask'].includes(k)))throw new Error('blend tree '+t.id+': invalid layer');
+            unit(l.weight===undefined?1:l.weight,'blend tree '+t.id+': weights');if(l.weightParameter!==undefined)param(t.id,l.weightParameter);
+            if(l.mode!==undefined && !['override','additive'].includes(l.mode))throw new Error('blend tree '+t.id+': layer mode must be override or additive');
+            if(l.mask!==undefined){const m=l.mask;if(!m || typeof m!=='object' || Object.keys(m).some(k=>!['targets','descendants'].includes(k)) || !Array.isArray(m.targets) || !m.targets.length || m.targets.length>4096)throw new Error('blend tree '+t.id+': mask needs 1..4096 targets');for(const x of m.targets)if(!ids.has(x))throw new Error('blend tree '+t.id+': mask target '+x+' is no node, bone or group');if(m.descendants!==undefined && typeof m.descendants!=='boolean')throw new Error('blend tree '+t.id+': mask descendants must be boolean');}
+            stack.push([l.node,depth+1,additive || (i>0 && l.mode==='additive')]);
+          });
+        }
+      }
+      return {id:t.id,autoplay:!!t.autoplay,weight,root:t.root};
+    });
+  }
+  // ---- Behavior scripts (mirror crates/splinely_document/src/script.rs; shared fixture tests both) ----
+  const SCRIPT={stepsPerRun:10000,stepsPerFrame:100000,nodes:10000,depth:128,actions:1000,string:256};
+  const SCRIPT_SYMBOLS=['==','!=','<=','>=','&&','||','(',')','{','}',';',',','.','=','<','>','+','-','*','/','%','!'];
+  const SCRIPT_KEYWORDS=['on','when','set','play','stop','fade','to','over','emit','prop','sound','if','else','true','false','start'];
+  const SCRIPT_ARITY={abs:[1,1],floor:[1,1],ceil:[1,1],round:[1,1],sqrt:[1,1],sin:[1,1],cos:[1,1],sign:[1,1],state:[1,1],min:[2,8],max:[2,8],clamp:[3,3],lerp:[3,3]};
+  const SCRIPT_PROPS=['x','y','rotation','scaleX','scaleY','opacity','width','height','radius','fontSize','motionProgress'];
+  function scriptError(line,message){const e=new Error('line '+line+': '+message);e.line=line;return e;}
+  function scriptLex(src) {
+    const out=[];let i=0,line=1;
+    while(i<src.length){
+      const c=src[i];
+      if(c==='\n'){line++;i++;}
+      else if(c===" " || c==="\t" || c==="\r" || c==="\f")i++;
+      else if(c==='#' || (c==='/' && src[i+1]==='/')){while(i<src.length && src[i]!=='\n')i++;}
+      else if(/[0-9]/.test(c)){const s=i;while(i<src.length && /[0-9.]/.test(src[i]))i++;const text=src.slice(s,i),n=Number(text);if(!/^\d+(\.\d*)?$/.test(text) || !Number.isFinite(n))throw scriptError(line,'invalid number');out.push({k:'num',v:n,line});}
+      else if(/[A-Za-z_]/.test(c)){const s=i;while(i<src.length && /[A-Za-z0-9_-]/.test(src[i]))i++;out.push({k:'id',v:src.slice(s,i),line});}
+      else if(c==='"'){const s=++i;while(i<src.length && src[i]!=='"'){if(src[i]==='\n' || src[i]==='\\')throw scriptError(line,'strings cannot contain line breaks or escapes');i++;}if(i>=src.length)throw scriptError(line,'unterminated string');const t=src.slice(s,i);if(utf8Length(t)>SCRIPT.string)throw scriptError(line,'string longer than 256 bytes');out.push({k:'str',v:t,line});i++;}
+      else {const sym=SCRIPT_SYMBOLS.find(s=>src.startsWith(s,i));if(!sym)throw scriptError(line,'unexpected character '+JSON.stringify(c));out.push({k:'sym',v:sym,line});i+=sym.length;}
+    }
+    return out;
+  }
+  function compileScript(src) {
+    if(typeof src!=='string')throw new Error('behavior source must be a string');
+    if(utf8Length(src)>LIMITS.behaviorSourceBytes)throw scriptError(1,'script longer than 64 KiB');
+    const toks=scriptLex(src);let pos=0,nodes=0,depth=0;
+    const line=()=>(toks[pos] || toks[toks.length-1] || {line:1}).line;
+    const fail=m=>{throw scriptError(line(),m);};
+    const peek=()=>toks[pos];
+    const isSym=s=>peek() && peek().k==='sym' && peek().v===s;
+    const isWord=w=>peek() && peek().k==='id' && peek().v===w;
+    const expectSym=s=>{if(!isSym(s))fail("expected '"+s+"'");pos++;};
+    const expectWord=w=>{if(!isWord(w))fail("expected '"+w+"'");pos++;};
+    const count=()=>{if(++nodes>SCRIPT.nodes)fail('script too large (10000 nodes)');};
+    const enter=()=>{if(++depth>SCRIPT.depth)fail('script nested deeper than 128');};
+    const id=()=>{
+      const t=peek();if(!t || (t.k!=='id' && t.k!=='str'))fail('expected a name');pos++;
+      if(t.k==='str')return t.v;let out=t.v;
+      while(isSym('.') && toks[pos+1] && toks[pos+1].k==='id'){out+='.'+toks[pos+1].v;pos+=2;}
+      return out;
+    };
+    const target=()=>{if(!isSym('('))return null;pos++;const x=id();expectSym(')');return x;};
+    const LEVELS=[['||'],['&&'],['==','!=','<','<=','>','>='],['+','-'],['*','/','%']];
+    function binary(level){
+      if(level===LEVELS.length)return unary();
+      let left=binary(level+1);const saved=depth;
+      while(peek() && peek().k==='sym' && LEVELS[level].includes(peek().v)){const op=peek().v;pos++;count();enter();const right=binary(level+1);left={t:'bin',op,a:left,b:right};}
+      depth=saved;return left;
+    }
+    function unary(){
+      count();
+      if(isSym('-') || isSym('!')){const op=peek().v;pos++;enter();const e=unary();depth--;return {t:'un',op,e};}
+      const t=peek();if(!t)fail('expected an expression');
+      if(t.k==='num'){pos++;return {t:'num',v:t.v};}
+      if(t.k==='str'){pos++;return {t:'str',v:t.v};}
+      if(t.k==='sym' && t.v==='('){pos++;enter();const e=expr();depth--;expectSym(')');return e;}
+      if(t.k==='id'){
+        pos++;
+        if(t.v==='true')return {t:'bool',v:true};if(t.v==='false')return {t:'bool',v:false};
+        if(SCRIPT_KEYWORDS.includes(t.v))fail(t.v+' is a keyword');
+        if(isSym('(')){
+          pos++;enter();const args=[];
+          if(!isSym(')'))for(;;){args.push(expr());if(isSym(',')){pos++;}else break;}
+          depth--;expectSym(')');
+          const arity=SCRIPT_ARITY[t.v];if(!arity)throw scriptError(line(),'unknown function '+t.v);
+          if(args.length<arity[0] || args.length>arity[1])fail(t.v+' takes '+arity[0]+'..='+arity[1]+' arguments');
+          return {t:'call',name:t.v,args};
+        }
+        return {t:'name',v:t.v};
+      }
+      fail('expected an expression');
+    }
+    const expr=()=>binary(0);
+    function block(){enter();expectSym('{');const out=[];while(!isSym('}')){if(!peek())fail("missing '}'");out.push(stmt());}pos++;depth--;return out;}
+    function stmt(){
+      count();const t=peek();if(!t || t.k!=='id')fail('expected a statement');pos++;let s;
+      switch(t.v){
+        case 'set':{const name=id();expectSym('=');s={t:'set',name,e:expr()};break;}
+        case 'play':s={t:'play',clip:id()};break;
+        case 'stop':s={t:'stop',clip:id()};break;
+        case 'fade':{const clip=id();expectWord('to');const w=expr();let d={t:'num',v:0};if(isWord('over')){pos++;d=expr();}s={t:'fade',clip,w,d};break;}
+        case 'emit':{const name=id();s={t:'emit',name,target:target()};break;}
+        case 'prop':{const path=id(),k=path.lastIndexOf('.');if(k<0)fail('prop needs node.property');const property=path.slice(k+1);if(!SCRIPT_PROPS.includes(property))fail('prop: '+property+' is not a numeric property');expectSym('=');s={t:'prop',node:path.slice(0,k),property,e:expr()};break;}
+        case 'sound':s={t:'sound',asset:id()};break;
+        case 'if':{const cond=expr(),then=block();let other=[];if(isWord('else')){pos++;if(isWord('if')){enter();other=[stmt()];depth--;}else other=block();}return {t:'if',cond,then,other};}
+        default:fail('unknown statement '+t.v);
+      }
+      expectSym(';');return s;
+    }
+    const rules=[];
+    while(peek()){
+      expectWord('on');let trigger;
+      if(isWord('start')){pos++;trigger={k:'start'};}
+      else if(isWord('frame')){pos++;trigger={k:'frame'};}
+      else {const name=id();trigger={k:'event',name,target:target()};}
+      let when=null;if(isWord('when')){pos++;when=expr();}
+      rules.push({trigger,when,body:block()});
+    }
+    return {rules};
+  }
+  function scriptStatements(program){const out=[],stack=program.rules.flatMap(r=>r.body).reverse();while(stack.length){const s=stack.pop();out.push(s);if(s.t==='if')stack.push(...[...s.then,...s.other].reverse());}return out;}
+  // Run the rules matching `trigger`; returns {actions, steps, error}. env: {vars(name), state(machine), dt, time, pointer}.
+  function runScript(program,trigger,env,budget) {
+    const local=new Map(),actions=[];let steps=0;const cap=Math.min(budget,SCRIPT.stepsPerRun);
+    const step=()=>{if(++steps>cap)throw new Error('script step budget exceeded');};
+    const lookup=name=>{
+      if(local.has(name))return local.get(name);
+      switch(name){case 'dt':return env.dt;case 'time':return env.time;case 'pointerX':return env.pointer?env.pointer[0]:0;case 'pointerY':return env.pointer?env.pointer[1]:0;case 'pointerInside':return !!env.pointer;}
+      const v=env.vars(name);if(typeof v==='number' || typeof v==='boolean' || (typeof v==='string' && utf8Length(v)<=SCRIPT.string))return v;
+      throw new Error('unknown or non-scalar variable '+name);
+    };
+    const truthy=v=>typeof v==='number'?v!==0:typeof v==='boolean'?v:v.length>0;
+    const num=e=>{const v=ev(e);if(typeof v==='number')return v;if(typeof v==='boolean')return v?1:0;throw new Error('expected a number');};
+    function ev(e){
+      step();
+      switch(e.t){
+        case 'num':case 'bool':case 'str':return e.v;
+        case 'name':return lookup(e.v);
+        case 'un':return e.op==='-'?-num(e.e):!truthy(ev(e.e));
+        case 'bin':{
+          if(e.op==='&&')return truthy(ev(e.a)) && truthy(ev(e.b));
+          if(e.op==='||')return truthy(ev(e.a)) || truthy(ev(e.b));
+          if(e.op==='==' || e.op==='!='){const x=ev(e.a),y=ev(e.b);const same=typeof x===typeof y && x===y;return same===(e.op==='==');}
+          const x=num(e.a),y=num(e.b);
+          switch(e.op){case '<':return x<y;case '<=':return x<=y;case '>':return x>y;case '>=':return x>=y;case '+':return x+y;case '-':return x-y;case '*':return x*y;case '/':return y===0?0:x/y;default:return y===0?0:x%y;}
+        }
+        case 'call':{
+          if(e.name==='state'){const a=e.args[0];if(a.t!=='name')throw new Error('state() takes a machine name');const s=env.state(a.v);if(s===undefined)throw new Error('unknown machine '+a.v);return s;}
+          const n=e.args.map(num),r=Math.PI/180;
+          switch(e.name){case 'abs':return Math.abs(n[0]);case 'floor':return Math.floor(n[0]);case 'ceil':return Math.ceil(n[0]);case 'round':return n[0]<0?-Math.round(-n[0]):Math.round(n[0]);case 'sqrt':return Math.sqrt(Math.max(0,n[0]));case 'sin':return Math.sin(n[0]*r);case 'cos':return Math.cos(n[0]*r);case 'sign':return n[0]>0?1:n[0]<0?-1:0;case 'min':return Math.min(...n);case 'max':return Math.max(...n);case 'clamp':return Math.min(Math.max(n[0],n[1]),n[2]);default:return n[0]+(n[1]-n[0])*n[2];}
+        }
+      }
+    }
+    const push=a=>{if(actions.length>=SCRIPT.actions)throw new Error('script emitted more than 1000 actions');actions.push(a);};
+    const bounded=(e,what)=>{const v=num(e);if(!Number.isFinite(v) || Math.abs(v)>1e7)throw new Error(what+' must be finite and within +/- 10000000');return v;};
+    function exec(body){
+      for(const s of body){
+        step();
+        switch(s.t){
+          case 'set':{const v=ev(s.e);if(typeof v==='number' && !(Number.isFinite(v) && Math.abs(v)<=1e7))throw new Error(s.name+': value must be finite and within +/- 10000000');local.set(s.name,v);push({type:'setVariable',name:s.name,value:v});break;}
+          case 'play':push({type:'playClip',clipId:s.clip});break;
+          case 'stop':push({type:'stopClip',clipId:s.clip});break;
+          case 'fade':{const w=clamp(num(s.w),0,1),d=Math.max(0,bounded(s.d,'fade duration'));push({type:'blendClip',clipId:s.clip,weight:w,duration:d});break;}
+          case 'emit':push({type:'emit',event:{name:s.name,target:s.target}});break;
+          case 'prop':{let v=bounded(s.e,'property value');if(s.property==='opacity' || s.property==='motionProgress')v=clamp(v,0,1);if(['width','height','radius','fontSize'].includes(s.property))v=Math.max(0,v);push({type:'setProperty',nodeId:s.node,property:s.property,value:{type:'number',value:v}});break;}
+          case 'sound':push({type:'playAudio',assetId:s.asset});break;
+          case 'if':exec(truthy(ev(s.cond))?s.then:s.other);break;
+        }
+      }
+    }
+    let error=null;
+    for(const rule of program.rules){
+      const t=rule.trigger;
+      const match=t.k===trigger.k && (t.k!=='event' || (t.name===trigger.name && (t.target==null || t.target===trigger.target)));
+      if(!match)continue;
+      try{if(rule.when && !truthy(ev(rule.when)))continue;exec(rule.body);}catch(e){error=e.message;break;}
+    }
+    return {actions,steps,error};
+  }
+  function normalizeBehaviors(project,clips,nodes,bones,assets) {
+    const v=project.behaviors;if(v===undefined)return [];
+    if(!Array.isArray(v))throw new Error('behaviors must be an array');
+    const vars=project.variables || {};
+    return v.map(b=>{
+      if(!b || typeof b!=='object' || Object.keys(b).some(k=>!['id','source'].includes(k)) || typeof b.id!=='string' || !ID_RE.test(b.id))throw new Error('Invalid behavior fields or ID');
+      let program;try{program=compileScript(b.source);}catch(e){throw new Error('behavior '+b.id+': '+e.message);}
+      const fail=m=>{throw new Error('behavior '+b.id+': '+m);};
+      for(const s of scriptStatements(program)){
+        if(s.t==='set'){const x=vars[s.name];if(!['number','boolean','string'].includes(typeof x))fail('set '+s.name+': declare it as a number, boolean or string variable');}
+        if((s.t==='play' || s.t==='stop') && !clips.some(c=>c.id===s.clip))fail('unknown clip '+s.clip);
+        if(s.t==='fade' && !clips.some(c=>c.id===s.clip && c.blendMode!=='override'))fail('fade '+s.clip+': needs a weighted or additive clip');
+        if(s.t==='prop'){const bone=bones.some(x=>x.id===s.node) && ['x','y','rotation'].includes(s.property);const n=nodes.find(x=>x.id===s.node);const k=n && n.kind && n.kind.type;const ok=n && ({width:'rect',height:'rect',radius:'circle',fontSize:'text'}[s.property]?({width:'rect',height:'rect',radius:'circle',fontSize:'text'}[s.property]===k):s.property==='motionProgress'?!!n.motionPath:true);if(!bone && !ok)fail('prop '+s.node+'.'+s.property+': unknown node or property');}
+        if(s.t==='sound' && !assets.some(a=>a.id===s.asset))fail('unknown audio asset '+s.asset);
+      }
+      return {id:b.id,program,frame:program.rules.some(r=>r.trigger.k==='frame'),events:program.rules.filter(r=>r.trigger.k==='event').map(r=>r.trigger.name)};
+    });
   }
   function owningSvg(el) {
     for(let n=el;n;n=n.parentNode)if((n.tagName || '').toLowerCase()==='svg')return n;
@@ -991,6 +1297,7 @@
       for(const m of machines.values())m.elapsed=(m.elapsed || 0)+dt;
       fireTimers();
       for(const m of machines.values())if(m.fade){m.fade.elapsed=Math.min(m.fade.duration,m.fade.elapsed+dt);if(m.fade.elapsed>=m.fade.duration)m.fade=null;changed=true;}
+      if(treeList.length && advanceTrees(dt))changed=true;
       // Followers count as at rest only after a real time step left them unchanged (dt=0 never moves them).
       // While catching up a slept (idle) span they are at their resting fixed point and stay untouched.
       if(!creditTick){const moved=updateFollowers(dt);if(moved || dt>0)followMoving=moved;if(moved)changed=true;}
@@ -1205,6 +1512,7 @@
         }
       }
       flush();
+      if(treeList.length)applyTrees(current,restValue,merge);
       for(const [id,p] of explicit) merge(id,p);
       for(const f of project.followers) {
         const [a,b]=follow.get(f.id) || [0,0];if(a===0 && b===0)continue;
@@ -1373,7 +1681,7 @@
         while(queue.length) {
           if(++count>256) {queue.length=0;report('Event cycle limit exceeded (256)');cycleHit=true;break;}
           const e=queue.shift();
-          if(e.broadcast) {dispatch(e.event,e.detail,e.target);queue.unshift(...[...machines.keys()].map(id=>({...e,id,broadcast:false})));continue;}
+          if(e.broadcast) {dispatch(e.event,e.detail,e.target);if(behaviorEvents.has(e.event))runBehaviors({k:'event',name:e.event,target:e.target==null?null:e.target},0);queue.unshift(...[...machines.keys()].map(id=>({...e,id,broadcast:false})));continue;}
           const m=machines.get(e.id); if(!m || m.halted)continue;
           const state=m.states.get(m.state);
           const transitions=[...(state.transitions || []),...(m.transitions || [])];
@@ -1405,6 +1713,137 @@
     function machine(id) {ensure();const m=machines.get(id);if(!m) throw new Error('Unknown machine: '+id);return {send:(event,detail)=>send(id,typeof event==='object'?event.name:event,detail,typeof event==='object'?event.target:undefined),get state(){return m.state;}};}
     const callbacks=new Set();let actionWork=0;
     for(const [index,c] of project.clips.entries()) clips.set(c.id,{...c,index,priority:c.priority || 0,time:0,playing:false,active:false,cycle:0,revision:0,ramp:null,sources:new Map(),table:null});
+    // Blend trees: own clock, sync-group phases (integrated per tick), live weight and optional linear fade.
+    const trees=new Map(project.blendTrees.map(t=>[t.id,{id:t.id,def:t,time:0,playing:false,active:false,weight:t.weight,ramp:null,phases:new Map()}]));
+    const treeList=[...trees.values()];
+    const treeVar=name=>variables.get(name);
+    function advanceTrees(dt) {
+      let changed=false;
+      for(const t of treeList) {
+        if(t.ramp){const r=t.ramp;r.elapsed=Math.min(r.duration,r.elapsed+dt);t.weight=r.elapsed===r.duration?r.to:r.from+(r.to-r.from)*(r.elapsed/r.duration);if(r.elapsed===r.duration)t.ramp=null;changed=true;}
+        if(!t.playing || dt===0)continue;
+        t.time+=dt;
+        for(const [g,length] of syncLengths(t.def.root,treeVar,id=>clips.get(id).duration))t.phases.set(g,((t.phases.get(g) || 0)+dt/length)%1);
+        changed=true;
+      }
+      return changed;
+    }
+    // Tree pose evaluation; same semantics as Project::apply_blend_trees in Rust.
+    const maskCache=new WeakMap();
+    function maskSet(mask) {
+      let set=maskCache.get(mask);if(set)return set;
+      const bonesIn=new Set(),nodesIn=new Set(),groups=new Set();
+      for(const id of mask.targets){if(bones.has(id))bonesIn.add(id);else if(project.nodes.some(n=>n.id===id))nodesIn.add(id);else groups.add(id);}
+      const allGroups=list(project.groups).filter(g=>g);
+      if(groups.size){
+        for(let grew=true;grew;){grew=false;for(const g of allGroups)if(g.parentId!=null && groups.has(g.parentId) && !groups.has(g.id)){groups.add(g.id);grew=true;}}
+        for(const g of allGroups)if(groups.has(g.id) && g.rig)for(const b of [g.rig.moveBone,g.rig.turnBone,g.rig.attachBone])bonesIn.add(b);
+        for(const n of project.nodes)if(n.group!=null && groups.has(n.group))nodesIn.add(n.id);
+      }
+      if(mask.descendants!==false && bonesIn.size)for(let grew=true;grew;){grew=false;for(const b of project.bones)if(b.parentId!=null && bonesIn.has(b.parentId) && !bonesIn.has(b.id)){bonesIn.add(b.id);grew=true;}}
+      for(const n of project.nodes)if(n.boneId!=null && bonesIn.has(n.boneId))nodesIn.add(n.id);
+      set=new Set([...bonesIn,...nodesIn]);maskCache.set(mask,set);return set;
+    }
+    const treeKey=(id,p)=>id+'\u0000'+p;
+    function treeSum(parts) {
+      const first=vectorOf(parts[0][0]),vs=parts.map(p=>vectorOf(p[0]));
+      if(first && vs.every(v=>v && v.shape===first.shape)){const nums=first.nums.map(()=>0);vs.forEach((v,k)=>v.nums.forEach((x,i)=>nums[i]+=x*parts[k][1]));return fromVector(first,nums);}
+      return parts.reduce((a,b)=>b[1]>a[1]?b:a)[0];
+    }
+    const treeMix=(a,b,t)=>t>=1?b:treeSum([[a,1-t],[b,t]]);
+    function treeClamp(v,property) {
+      if(v && typeof v==='object')return {r:clamp(v.r,0,1),g:clamp(v.g,0,1),b:clamp(v.b,0,1),a:clamp(v.a,0,1)};
+      if(property==='opacity' || property==='motionProgress')return clamp(v,0,1);
+      if(['width','height','radius','fontSize'].includes(property))return Math.max(0,v);
+      return v;
+    }
+    let treeWork=0;
+    function applyTrees(current,restValue,merge) {
+      treeWork=0;
+      const under=(id,p)=>{const v=current(id,p);return v===undefined || v===null?restValue(id,p):unwrap(v);};
+      for(const t of treeList) {
+        if(!t.active || t.weight<=0)continue;
+        try {
+          const pose=evalTreeNode(t,t.def.root,under,restValue);
+          for(const e of pose.values())merge(e.id,{[e.property]:treeMix(under(e.id,e.property),e.value,t.weight)});
+        } catch(e){rr(e);}
+      }
+    }
+    function evalTreeNode(t,n,under,restValue) {
+      if(n.type==='clip') {
+        const c=clips.get(n.clipId),table=tableOf(c),pose=new Map();
+        const phase=n.syncGroup===undefined?undefined:t.phases.get(n.syncGroup);
+        let local;
+        if(phase!==undefined)local=c.loop?phase*c.duration:Math.min(phase*c.duration,c.duration);
+        else {const x=t.time*(n.speed===undefined?1:n.speed);local=c.loop?x%c.duration:Math.min(x,c.duration);}
+        if((treeWork+=table.length)>LIMITS.evaluationWorkPerFrame)throw quotaError('evaluationWorkPerFrame',treeWork,'blend tree '+t.id);
+        for(const x of table){const v=x.ct?evalCompiled(x.ct,local):evaluateTrack(x.track,local);if(v!==undefined)pose.set(treeKey(x.target,x.property),{id:x.target,property:x.property,value:unwrap(v)});}
+        return pose;
+      }
+      const weights=treeChildWeights(n,treeVar),children=treeChildren(n);
+      if(n.type==='blend1d' || n.type==='blend2d') {
+        const parts=[];children.forEach((c,i)=>{if(weights[i]>0)parts.push([evalTreeNode(t,c,under,restValue),weights[i]]);});
+        if(parts.length===1)return parts[0][0];
+        const total=parts.reduce((a,p)=>a+p[1],0),out=new Map();
+        for(const [pose] of parts)for(const [k,e] of pose)if(!out.has(k))out.set(k,{id:e.id,property:e.property,value:undefined});
+        for(const [k,e] of out){const u=under(e.id,e.property);e.value=treeSum(parts.map(([pose,w])=>[pose.has(k)?pose.get(k).value:u,w/total]));}
+        return out;
+      }
+      if(n.type==='additive') {
+        const pose=evalTreeNode(t,n.base,under,restValue),w=weights[1];
+        if(w>0)treeAdd(pose,evalTreeNode(t,n.additive,under,restValue),w,null,under,restValue);
+        return pose;
+      }
+      const pose=evalTreeNode(t,n.layers[0].node,under,restValue);
+      n.layers.forEach((l,i)=>{
+        if(i===0 || !(weights[i]>0))return;
+        const mask=l.mask?maskSet(l.mask):null,top=evalTreeNode(t,l.node,under,restValue);
+        if(l.mode==='additive'){treeAdd(pose,top,weights[i],mask,under,restValue);return;}
+        for(const [k,e] of top){if(mask && !mask.has(e.id))continue;const below=pose.has(k)?pose.get(k).value:under(e.id,e.property);pose.set(k,{id:e.id,property:e.property,value:treeMix(below,e.value,weights[i])});}
+      });
+      return pose;
+    }
+    function treeAdd(pose,add,w,mask,under,restValue) {
+      for(const [k,e] of add){
+        if(mask && !mask.has(e.id))continue;
+        const below=pose.has(k)?pose.get(k).value:under(e.id,e.property),a=vectorOf(below),b=vectorOf(e.value),r=vectorOf(restValue(e.id,e.property));
+        if(!a || !b || !r || a.shape!==b.shape || a.shape!==r.shape || a.kind==='g' || a.kind==='p')continue;
+        pose.set(k,{id:e.id,property:e.property,value:treeClamp(fromVector(a,a.nums.map((x,i)=>x+w*(b.nums[i]-r.nums[i]))),e.property)});
+      }
+    }
+    // Behavior scripts: start rules once, event rules on broadcast events, frame rules every tick.
+    const behaviorList=project.behaviors.map(b=>({...b,disabled:false}));
+    const behaviorFrames=behaviorList.some(b=>b.frame);
+    const behaviorEvents=new Set(behaviorList.flatMap(b=>b.events));
+    let sceneTime=0,scriptSteps=0;
+    function runBehaviors(trigger,dt) {
+      if(!behaviorList.length)return;
+      if(trigger.k==='frame')scriptSteps=0;
+      const env={vars:name=>variables.get(name),state:m=>{const x=machines.get(m);return x?x.state:undefined;},dt,time:sceneTime,pointer};
+      for(const b of behaviorList) {
+        if(b.disabled)continue;
+        const left=SCRIPT.stepsPerFrame-scriptSteps;
+        if(left<=0){b.disabled=true;report('Behavior '+b.id+' stopped: script step budget per frame exceeded');continue;}
+        const out=runScript(b.program,trigger,{...env,pointer},left);
+        scriptSteps+=out.steps;
+        if(out.actions.length)actions(out.actions,{behavior:b.id});
+        if(out.error){report('Behavior '+b.id+': '+out.error);if(/budget/.test(out.error)){b.disabled=true;report('Behavior '+b.id+' stopped: step budget exceeded');}}
+        if(dead)return;
+      }
+    }
+    const treeHandles=new Map();
+    function tree(id) {
+      ensure();const t=trees.get(id);if(!t)throw new Error('Unknown blend tree: '+id);
+      let h=treeHandles.get(t);if(h)return h;
+      h={get time(){return t.time;},get playing(){return t.playing;},get weight(){return t.weight;},get phases(){return Object.fromEntries(t.phases);},
+        play(){ensure();syncClock();t.playing=true;t.active=true;dirty=true;render();return this;},
+        pause(){ensure();syncClock();t.playing=false;return this;},
+        stop(){ensure();syncClock();t.playing=false;t.active=false;t.time=0;t.phases.clear();t.ramp=null;dirty=true;render();return this;},
+        seek(time){ensure();syncClock();finite(time,'Tree seek time');if(time<0)throw new Error('Tree seek must be nonnegative');t.time=time;t.phases.clear();for(const [g,length] of syncLengths(t.def.root,treeVar,id=>clips.get(id).duration))t.phases.set(g,(time/length)%1);t.active=true;dirty=true;render();return this;},
+        setWeight(w){ensure();weightValue(w);syncClock();t.ramp=null;t.weight=w;dirty=true;render();return this;},
+        fadeTo(w,seconds){ensure();weightValue(w);fadeDuration(seconds);syncClock();t.ramp=seconds===0?null:{from:t.weight,to:w,duration:seconds,elapsed:0};if(seconds===0)t.weight=w;dirty=true;render();return this;}};
+      treeHandles.set(t,h);return h;
+    }
     // Track tables are compiled the first time a clip is rendered, keeping load time low.
     const tableOf=c=>c.table || (c.table=c.tracks.map(t=>({target:t.target,property:t.property,track:t,ct:compileTrack(t)})));
     // Clip order is fixed at load: (priority, index) with stable ties.
@@ -1489,6 +1928,7 @@
       ticking=true;renderBudget=TICK_RENDERS;
       try {
       if(advanceBlends(delta))render();
+      sceneTime+=delta;if(behaviorFrames){runBehaviors({k:'frame'},delta);if(dead)return;}
       let remaining=delta,segments=0,fast=false,work=0;actionWork=0;
       do {
         if(++segments>10000){catchUpLimit(10000);break;}
@@ -1606,7 +2046,7 @@
     // and even while the figure is hidden. Hosts that forward pointer moves at a high rate pay nothing then.
     const machineEvents=new Set();
     for(const m of project.machines)for(const t of [...(m.transitions || []),...m.states.flatMap(s=>s.transitions || [])])if(t.event!=null)machineEvents.add(typeof t.event==='string'?t.event:t.event.name);
-    const heard=(type,target)=>machineEvents.has(type) || subscriptions.has(type) || subscriptions.has(target+'\u0000'+type) || (project.interactions || []).some(b=>b.target===target && b.event===type);
+    const heard=(type,target)=>machineEvents.has(type) || behaviorEvents.has(type) || subscriptions.has(type) || subscriptions.has(target+'\u0000'+type) || (project.interactions || []).some(b=>b.target===target && b.event===type);
     const listeners=new Map();
     for(const type of eventTypes) {
       const listener=event=>{
@@ -1637,9 +2077,12 @@
         states:Object.fromEntries([...machines].map(([id,m])=>[id,m.state])),
         audio:{ready:audio.ready,state:context?context.state:'locked',embeddedAssets:project.assets.length},
         reducedMotion,
-        diagnostics:diagnostics.map(e=>e.message)};
+        diagnostics:diagnostics.map(e=>e.message),
+        // Only present when the project has them, so older snapshots stay byte-identical.
+        ...(treeList.length?{trees:treeList.map(t=>({id:t.id,time:t.time,playing:t.playing,active:t.active,weight:t.weight,phases:Object.fromEntries(t.phases)}))}:{}),
+        ...(behaviorList.length?{behaviors:behaviorList.map(b=>({id:b.id,disabled:b.disabled}))}:{})};
     }
-    api={version:1,snapshot,reportError(error){ensure();return report(error);},diagnostics,on,emit,bones(){ensure();if(nat.on && nat.boneNative)return shadowBones();return bonePoses.map(p=>({...p}));},onDestroy(fn){ensure();if(typeof fn!=='function')throw new Error('Disposer must be a function');cleanup.push(fn);},get destroyed(){return dead;}, get sourceProject(){return source;}, clip,machine,set,variable,timeline:{at,get time(){return liveTime(transport);},get playing(){return transport.playing;},play(){ensure();syncClock();transport.manual=true;transportPlay();return this;},pause(){ensure();transport.manual=false;for(const c of clips.values())clip(c.id).pause();transportPause();return this;},seek(time){ensure();syncClock();finite(time,'Timeline seek time');if(time<0)throw new Error('Timeline seek must be nonnegative');transport.time=time;transport.revision++;stopSources(transport);for(const c of clips.values())if(c.active)clip(c.id).seek(c.loop?time%c.duration:Math.min(time,c.duration));schedule(transport);return this;}},audio,tick,
+    api={version:1,snapshot,reportError(error){ensure();return report(error);},diagnostics,on,emit,bones(){ensure();if(nat.on && nat.boneNative)return shadowBones();return bonePoses.map(p=>({...p}));},onDestroy(fn){ensure();if(typeof fn!=='function')throw new Error('Disposer must be a function');cleanup.push(fn);},get destroyed(){return dead;}, get sourceProject(){return source;}, clip,machine,tree,set,variable,timeline:{at,get time(){return liveTime(transport);},get playing(){return transport.playing;},play(){ensure();syncClock();transport.manual=true;transportPlay();return this;},pause(){ensure();transport.manual=false;for(const c of clips.values())clip(c.id).pause();transportPause();return this;},seek(time){ensure();syncClock();finite(time,'Timeline seek time');if(time<0)throw new Error('Timeline seek must be nonnegative');transport.time=time;transport.revision++;stopSources(transport);for(const c of clips.values())if(c.active)clip(c.id).seek(c.loop?time%c.duration:Math.min(time,c.duration));schedule(transport);return this;}},audio,tick,
       destroy(){if(dead)return;if(nat.on)try{nativeOff(true);}catch(e){report(e);}dead=true;for(const fn of cleanup)try{fn();}catch(error){report(error);}for(const c of [transport,...clips.values()])stopSources(c);audio.pause();loopBuffers.clear();buffers.clear();if(context && context.close)Promise.resolve(context.close()).catch(()=>{});subscriptions.clear();callbacks.clear();for(const [id,start] of pointerStarts)try{if(start.el.releasePointerCapture)start.el.releasePointerCapture(id);}catch(_){}pointerStarts.clear();if(svg.splinely===api)delete svg.splinely;unregister(env,api);}
     };
     // Screen-reader semantics, keyboard activation, focus ring and live announcements.
@@ -1842,6 +2285,8 @@
     finally {processing=false;drain();}
     // Preservation-only customJs is expected, not an error. Trusted hosts decide execution separately.
     render();for(const c of project.clips)if(c.autoplay && !(reducedMotion && (c.looping || c.loop)))clip(c.id).play();
+    for(const t of treeList)if(t.def.autoplay && !reducedMotion)tree(t.id).play();else if(t.def.autoplay){t.active=true;dirty=true;render();}
+    runBehaviors({k:'start'},0);
     } catch(error) {api.destroy();throw error;}
     // ---- Native offload (Web Animations API) ----
     // Clip tracks that only move bones, move/turn/scale unbound shapes or fade shapes can run as browser
@@ -2150,6 +2595,8 @@
       if(transport.playing && audio.ready && transport.audioCues.length)return false;
       for(let i=0;i<clipList.length;i++){const c=clipList[i];if(c.ramp || (c.playing && !c.allNative))return false;}
       for(const m of machines.values())if(m.fade)return false;
+      for(const t of treeList)if(t.playing || t.ramp)return false;
+      if(behaviorFrames)return false;
       return true;
     }
     // Seconds until the next timed (`after`) transition or timeline callback can fire; -1 when unknown.
@@ -2295,7 +2742,7 @@
     // Native animations need: the auto-tick loop (it keeps their clocks), element.animate with composite
     // modes and the individual CSS transform properties. options.nativeAnimations === false opts out.
     function nativeSupported() {
-      if(options.nativeAnimations===false || audio.ready || typeof svg.animate!=='function')return false;
+      if(options.nativeAnimations===false || audio.ready || typeof svg.animate!=='function' || treeList.length || behaviorFrames)return false;
       try {
         const css=env.CSS, effect=env.KeyframeEffect;
         if(!css || typeof css.supports!=='function' || !css.supports('translate','1px 2px') || !css.supports('rotate','1deg') || !css.supports('scale','1 2'))return false;
@@ -2343,7 +2790,7 @@
     if(get('data-splinely-native-animations')==='false')options.nativeAnimations=false;
     return options;
   }
-  const exported={createRuntime,readProject,normalize,evaluateTrack,interpolate,easing,PLUGIN_API_VERSION};
+  const exported={createRuntime,readProject,normalize,evaluateTrack,interpolate,easing,PLUGIN_API_VERSION,compileScript,runScript,limits:LIMITS,scriptLimits:SCRIPT};
   if(typeof module==='object' && module.exports)module.exports=exported;
   else {
     if(!host.SplinelyRuntime)host.SplinelyRuntime=exported;

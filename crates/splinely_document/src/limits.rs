@@ -80,8 +80,8 @@ pub struct Limits {
 
 pub const LIMITS: Limits = Limits {
     nodes: 100_000,
-    bones: 10_000,
-    groups: 20_000,
+    bones: 100_000,
+    groups: 100_000,
     group_depth: 32,
     bone_depth: 128,
     clips: 10_000,
