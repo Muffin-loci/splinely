@@ -571,15 +571,22 @@ fn manual_completion_dispatches_timeline_before_remaining_fade() {
 }
 
 #[test]
-fn sub_millisecond_native_loop_uses_document_period() {
+fn minimum_duration_native_loop_uses_document_period() {
+    // Clips shorter than MIN_CLIP_DURATION are invalid; the shortest valid loop
+    // must still wrap on its own period, not on a frame-sized step.
     let mut e = blend_editor();
+    let period = splinely_document::MIN_CLIP_DURATION;
     e.project.clips[0].duration = 0.0006;
+    assert!(e.project.validate().is_err());
+    e.project.clips[0].duration = period;
     e.project.clips[0].looping = true;
     e.project.clips[0].tracks[0].keyframes.truncate(1);
     e.project.validate().unwrap();
     e.blend_preview.play(&e.project, "intro").unwrap();
-    e.advance_layers(0.0012);
+    e.advance_layers(2. * period);
     assert!(e.blend_preview.layers["intro"].time.abs() < 1e-12);
+    e.advance_layers(0.5 * period);
+    assert!((e.blend_preview.layers["intro"].time - 0.5 * period).abs() < 1e-12);
 }
 
 #[test]

@@ -344,8 +344,9 @@ mod tests {
     }
     #[test]
     fn small_duration_presets_keep_distinct_keys_and_existing_easing() {
+        // The shortest clip the format allows (validation rejects anything shorter).
         let mut p = project();
-        p.clips[0].duration = 1e-7;
+        p.clips[0].duration = splinely_document::MIN_CLIP_DURATION;
         let mut next = preset_candidate(&p, "move", "ball", Preset::Bounce, 0.).unwrap();
         assert_eq!(next.clips[0].tracks[0].keyframes.len(), 3);
         next.clips[0].tracks[0].keyframes[0].easing = Easing::Step;
