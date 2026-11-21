@@ -180,6 +180,7 @@ impl Editor {
                 document_rect,
                 width,
                 height,
+                &self.project,
                 &scene,
                 tint,
             ) {

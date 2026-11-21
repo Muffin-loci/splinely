@@ -890,5 +890,6 @@
  "Laufzeit-Teil (Browser)": "Parte de ejecución (navegador)",
  "Datei: {} · {} Bytes · API {}": "Archivo: {} · {} bytes · API {}",
  "Hash: {}": "Hash: {}",
- "Wird nur mit ausdrücklicher Freigabe exportiert: splinely-cli export --plugin … --trusted-js. Der Editor führt diesen Code nie aus.": "Se exporta solo con autorización expresa: splinely-cli export --plugin … --trusted-js. El editor nunca ejecuta este código."
+ "Wird nur mit ausdrücklicher Freigabe exportiert: splinely-cli export --plugin … --trusted-js. Der Editor führt diesen Code nie aus.": "Se exporta solo con autorización expresa: splinely-cli export --plugin … --trusted-js. El editor nunca ejecuta este código.",
+ "Bild": "Imagen"
 }

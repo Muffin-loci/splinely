@@ -647,6 +647,7 @@ fn ids_are_bounded_and_the_metadata_id_is_reserved_everywhere() {
         name: String::new(),
         parent_id: None,
         rig: None,
+        effects: None,
     });
     p.nodes[0].group = Some(RESERVED_ID.into());
     assert!(p.validate().unwrap_err().0.contains("reserved"));
@@ -688,6 +689,7 @@ fn nested_group_reemission_is_bounded() {
             name: String::new(),
             parent_id: parent,
             rig: None,
+            effects: None,
         });
         parent = Some(id);
     }

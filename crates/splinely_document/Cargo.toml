@@ -12,7 +12,10 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 usvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
 roxmltree = "0.20"
 svgtypes = "0.15"
-resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
+simplecss = "0.2"
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+zune-jpeg = "0.4"
+image-webp = "0.2"
 gif = "0.14"
 
 [dev-dependencies]

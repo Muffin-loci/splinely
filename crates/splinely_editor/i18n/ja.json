@@ -890,5 +890,6 @@
  "Laufzeit-Teil (Browser)": "ランタイム部分（ブラウザ）",
  "Datei: {} · {} Bytes · API {}": "ファイル: {} · {} バイト · API {}",
  "Hash: {}": "ハッシュ: {}",
- "Wird nur mit ausdrücklicher Freigabe exportiert: splinely-cli export --plugin … --trusted-js. Der Editor führt diesen Code nie aus.": "明示的な許可がある場合のみエクスポートされます: splinely-cli export --plugin … --trusted-js。エディターがこのコードを実行することはありません。"
+ "Wird nur mit ausdrücklicher Freigabe exportiert: splinely-cli export --plugin … --trusted-js. Der Editor führt diesen Code nie aus.": "明示的な許可がある場合のみエクスポートされます: splinely-cli export --plugin … --trusted-js。エディターがこのコードを実行することはありません。",
+ "Bild": "画像"
 }

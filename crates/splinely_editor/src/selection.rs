@@ -39,7 +39,7 @@ pub(super) fn outline(n: &SceneNode) -> Vec<Vec2> {
             Vec2::new(b[0] + b[2], b[1] + b[3]),
             Vec2::new(b[0], b[1] + b[3]),
         ],
-        Shape::Rect { width, height, .. } => vec![
+        Shape::Rect { width, height, .. } | Shape::Image { width, height, .. } => vec![
             Vec2::ZERO,
             Vec2::new(*width, 0.),
             Vec2::new(*width, *height),

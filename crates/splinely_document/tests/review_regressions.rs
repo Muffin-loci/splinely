@@ -48,6 +48,20 @@ fn tight_bounds_cannot_be_forged_and_horizontal_paths_are_valid() {
 
 #[test]
 fn tiny_nonuniform_stroke_transforms_are_not_silently_flattened() {
+    // The stroke becomes a filled outline, and the report says so.
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"><path d="M0 0 L1000000 0" fill="none" stroke="black" stroke-width="100000" transform="scale(.00001 .00002)"/></svg>"#;
-    assert!(Project::from_svg(svg).is_err());
+    let out = Project::from_svg_report(svg).unwrap();
+    assert!(out
+        .report
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "stroke-outlined"));
+    let NodeKind::Path { bounds, .. } = &out.project.nodes[0].kind else {
+        panic!()
+    };
+    assert!(
+        (bounds[2] - 10.).abs() < 0.01 && (bounds[3] - 2.).abs() < 0.01,
+        "{bounds:?}"
+    );
+    assert!(out.project.nodes[0].style.stroke.is_none());
 }

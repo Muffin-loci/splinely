@@ -311,13 +311,20 @@ fn walk(node: XNode, st: &mut State) {
             }
             walk(child, st);
         } else if child.is_element() {
-            st.err.get_or_insert(TextError {
-                code: "text-child-unsupported",
-                message: format!(
-                    "<{}> inside <text> is unsupported; import cancelled",
-                    child.tag_name().name()
-                ),
-            });
+            let name = child.tag_name().name();
+            if matches!(name, "title" | "desc" | "metadata") {
+                continue;
+            }
+            st.note(
+                ImportStatus::Dropped,
+                if name == "textPath" {
+                    "text-path"
+                } else {
+                    "text-child-unsupported"
+                },
+                name,
+                format!("<{name}> inside <text> is not supported; its text was dropped"),
+            );
         }
     }
 }

@@ -380,6 +380,7 @@ fn shape_word(node: &Node, bounds: Bounds) -> String {
             format!("text \"{short}{more}\"")
         }
         NodeKind::Path { d, .. } => path_shape(&path_facts(d), bounds[2], bounds[3]),
+        NodeKind::Image { .. } => "image".into(),
     }
 }
 
@@ -688,6 +689,7 @@ fn node_json(item: &Item, index: usize, project: &Project, full: bool, items: &[
         NodeKind::Rect { .. } => "rect",
         NodeKind::Circle { .. } => "circle",
         NodeKind::Text { .. } => "text",
+        NodeKind::Image { .. } => "image",
     };
     o.insert("kind".into(), json!(kind));
     o.insert(
@@ -769,6 +771,17 @@ fn node_json(item: &Item, index: usize, project: &Project, full: bool, items: &[
                 p["dLength"] = json!(d.len());
             }
             o.insert("path".into(), p);
+        }
+        NodeKind::Image {
+            width,
+            height,
+            asset_id,
+            ..
+        } => {
+            o.insert(
+                "geometry".into(),
+                json!({"width":r1(width*t.scale_x.abs()),"height":r1(height*t.scale_y.abs()),"asset":asset_id,"rotation":r1(t.rotation)}),
+            );
         }
     }
     if item.drawable {

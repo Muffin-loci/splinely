@@ -115,6 +115,17 @@ pub(crate) fn valid_import_id(value: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
+/// Options of [`Project::from_svg_report_with`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SvgImportOptions {
+    /// Directory of the SVG file: relative `<image href>` paths resolve against it, and
+    /// only files inside it are ever read.
+    pub base_dir: Option<std::path::PathBuf>,
+    /// The user agreed that `<image href>` may embed local files (inside `base_dir`).
+    /// Without it local references are dropped with an `image-local-consent` diagnostic.
+    pub allow_local_files: bool,
+}
+
 impl Project {
     /// Import geometry as editable, animatable paths; see [`Project::from_svg_report`].
     pub fn from_svg(source: &str) -> Result<Self, DocumentError> {
@@ -125,11 +136,21 @@ impl Project {
 
     /// Import an SVG as editable nodes and return a structured report of what was imported,
     /// approximated and dropped. No XML/JS is inserted into the exported DOM; nothing is ever
-    /// fetched. Unsupported appearance (clipping, masks, filters, dashes, patterns, external or
-    /// malformed images …) cancels the whole import, leaving no partial document; the failure
-    /// carries the report with the rejecting diagnostic.
+    /// fetched and no local file is read (see [`Project::from_svg_report_with`]). Hostile or
+    /// malformed input (size/nesting/expansion limits, broken XML, unsafe DTDs) cancels the whole
+    /// import, leaving no partial document; the failure carries the report.
     pub fn from_svg_report(source: &str) -> Result<ImportOutcome, ImportFailure> {
+        Self::from_svg_report_with(source, &SvgImportOptions::default())
+    }
+
+    /// Like [`Project::from_svg_report`]; `options` can allow reading local image files
+    /// (user consent, only inside `base_dir`).
+    pub fn from_svg_report_with(
+        source: &str,
+        options: &SvgImportOptions,
+    ) -> Result<ImportOutcome, ImportFailure> {
         let mut ctx = svg_convert::Ctx::new();
+        ctx.options = options.clone();
         let converted = svg_convert::convert_document(
             source,
             &mut ctx,
@@ -154,6 +175,8 @@ impl Project {
             raw_svg: source.into(),
             nodes: std::mem::take(&mut ctx.nodes),
             groups: std::mem::take(&mut ctx.groups),
+            mattes: std::mem::take(&mut ctx.mattes),
+            image_assets: std::mem::take(&mut ctx.assets),
             name: info.title.unwrap_or_else(|| "Imported SVG".into()),
             ..Self::default()
         };
