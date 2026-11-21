@@ -80,6 +80,12 @@ impl Editor {
             tr("SVG-Importbericht")
         };
         let mut copy = false;
+        let mut reimport = false;
+        let needs_consent = view
+            .report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "image-local-consent");
         egui::Window::new(title)
             .id(egui::Id::new("svg-import-report"))
             .open(&mut open)
@@ -98,6 +104,14 @@ impl Editor {
                         status_color(ImportStatus::Dropped),
                         tr("Teile der SVG-Datei wurden angenähert oder verworfen; nichts davon verschwindet unbemerkt."),
                     );
+                }
+                if needs_consent
+                    && ui
+                        .button(tr("Lokale Bilder erlauben und neu importieren"))
+                        .on_hover_text(tr("Die SVG-Datei verweist auf Bilddateien. Mit Zustimmung werden nur Dateien aus ihrem eigenen Ordner gelesen, geprüft und ins Projekt eingebettet; nichts wird aus dem Netz geladen."))
+                        .clicked()
+                {
+                    reimport = true;
                 }
                 if view.report.truncated {
                     ui.label(tr("Die Liste ist gekürzt; die Summen oben sind vollständig."));
@@ -144,6 +158,11 @@ impl Editor {
         if !open {
             self.import_report = None;
         }
+        if reimport {
+            if let Some(view) = self.import_report.take() {
+                self.import_svg_with(&view.file, true);
+            }
+        }
     }
 
     /// Conflict banner for the SVG source tab, with the way out.
@@ -181,7 +200,7 @@ mod tests {
     use super::*;
     use splinely_editor::i18n::{set_thread_language, translation, Lang};
 
-    const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">
+    const SVG: &str = r##"<!DOCTYPE svg [<!ENTITY % hostile "x">]><svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">
 <defs><linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient></defs>
 <rect id="r" width="40" height="20" fill="url(#g)"/><text id="t" x="5" y="40" font-size="10" font-family="Serif">Hi</text>
 <image href="https://example.com/a.png" width="1" height="1"/></svg>"##;
@@ -234,6 +253,29 @@ mod tests {
             .diagnostics
             .iter()
             .any(|d| d.status == ImportStatus::Rejected));
+        // A local image reference needs consent: the report offers it, the re-import embeds it.
+        let png = Project {
+            width: 4.,
+            height: 3.,
+            ..Project::default()
+        }
+        .render_png(0., 4)
+        .unwrap();
+        std::fs::write(dir.join("pic.png"), png).unwrap();
+        let pic = dir.join("pic.svg");
+        std::fs::write(&pic, r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="5" height="5"/><image href="pic.png" width="4" height="3"/></svg>"##).unwrap();
+        e.import_svg(pic.to_str().unwrap());
+        assert!(e.project.image_assets.is_empty());
+        assert!(e
+            .import_report
+            .as_ref()
+            .unwrap()
+            .report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "image-local-consent"));
+        e.import_svg_with(pic.to_str().unwrap(), true);
+        assert_eq!(e.project.image_assets.len(), 1);
         std::fs::remove_dir_all(dir).ok();
     }
 

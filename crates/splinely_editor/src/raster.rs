@@ -375,3 +375,35 @@ pub fn scene_markup(project: &Project, nodes: &[SceneNode]) -> String {
         format!("<defs>{defs}</defs>{body}")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_markup_draws_clips_masks_filters_and_images() {
+        let source = r##"<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50">
+          <clipPath id="c"><circle cx="25" cy="25" r="20"/></clipPath>
+          <filter id="f"><feGaussianBlur stdDeviation="2"/></filter>
+          <g clip-path="url(#c)" opacity=".5"><rect width="50" height="50" fill="#f00"/><rect width="20" height="20" fill="#00f" filter="url(#f)"/></g></svg>"##;
+        let project = Project::from_svg(source).unwrap();
+        let scene: Vec<SceneNode> = project
+            .evaluate(0.)
+            .unwrap()
+            .iter()
+            .filter_map(splinely_editor::projection::project_node)
+            .collect();
+        let markup = scene_markup(&project, &scene);
+        assert_eq!(markup.matches("<clipPath").count(), 1);
+        assert!(markup.contains("<feGaussianBlur") && markup.contains("opacity=\"0.5\""));
+        // The clip member is drawn only inside the clip path.
+        assert_eq!(
+            markup.matches("<circle").count() + markup.matches("<path").count(),
+            3
+        );
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50">{markup}</svg>"#
+        );
+        resvg::usvg::Tree::from_str(&svg, &resvg::usvg::Options::default()).unwrap();
+    }
+}

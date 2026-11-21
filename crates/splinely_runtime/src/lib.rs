@@ -77,6 +77,9 @@ pub struct Frame {
 pub struct Response {
     pub frame: Frame,
     pub host_actions: Vec<HostAction>,
+    /// Only for `Request::RenderSvg`: the frame as static SVG (see `Runtime::frame_svg`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub svg: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -143,6 +146,9 @@ pub enum Request {
     },
     /// The pointer left the scene; followers return to rest.
     PointerLeave,
+    /// Evaluate and also return the frame as static SVG (`Response::svg`), with clip
+    /// paths, masks, filters and embedded images, for hosts that draw with an SVG renderer.
+    RenderSvg,
 }
 
 #[derive(Clone, Debug)]
@@ -318,19 +324,31 @@ impl Runtime {
     }
     /// Atomic request: validation, queue/segment exhaustion or evaluation errors roll back.
     /// Successful requests drain host output, including initial entry actions, exactly once.
+    /// The current frame as static SVG markup (clip paths, masks, filters, images).
+    pub fn frame_svg(&self) -> Result<String> {
+        self.project.frame_svg(self.evaluate()?.nodes)
+    }
     pub fn execute(&mut self, request: Request) -> Result<Response> {
+        let request_kind = Some(matches!(request, Request::RenderSvg));
         let mut next = self.clone();
         next.events_processed = 0;
         next.apply_request(request)?;
         next.drain_events()?;
         next.fire_timers()?;
         next.update_followers(0.0);
+        let render = matches!(request_kind, Some(true));
         let frame = next.evaluate()?;
+        let svg = if render {
+            Some(next.project.frame_svg(frame.nodes.clone())?)
+        } else {
+            None
+        };
         let host_actions = std::mem::take(&mut next.outputs);
         *self = next;
         Ok(Response {
             frame,
             host_actions,
+            svg,
         })
     }
     pub fn event(&mut self, event: Event) -> Result<Response> {
@@ -632,7 +650,7 @@ impl Runtime {
     }
     fn apply_request(&mut self, request: Request) -> Result<()> {
         match request {
-            Request::Evaluate => {}
+            Request::Evaluate | Request::RenderSvg => {}
             Request::Event { event } => self.enqueue(event)?,
             Request::Tick { delta } => self.advance(delta)?,
             Request::Action { action } => self.apply_action(action)?,

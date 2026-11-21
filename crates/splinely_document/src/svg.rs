@@ -216,6 +216,22 @@ impl Project {
         } else {
             self.evaluate(time)?
         };
+        self.svg_markup(nodes, runtime, options)
+    }
+    /// Static SVG of already evaluated `nodes` (e.g. a native runtime frame): the same
+    /// drawing as an export, with clip paths, masks, filters and images, but without
+    /// project metadata or scripts. The nodes must come from this project's evaluation.
+    pub fn frame_svg(&self, nodes: Vec<Node>) -> Result<String, DocumentError> {
+        let mut svg = self.svg_markup(nodes, false, &SvgOptions::default())?;
+        svg.push_str("</svg>\n");
+        Ok(svg)
+    }
+    fn svg_markup(
+        &self,
+        nodes: Vec<Node>,
+        runtime: bool,
+        options: &SvgOptions,
+    ) -> Result<String, DocumentError> {
         // Accessibility semantics only for projects that opted in (see accessibility.rs).
         let a11y = self.a11y_enabled();
         // Shared-namespace IDs, collected once for every generated export ID.
