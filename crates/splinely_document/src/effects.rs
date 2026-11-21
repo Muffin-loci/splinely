@@ -403,8 +403,11 @@ impl Project {
 /// Assets that already passed the full check in this process, keyed by
 /// (length, FNV-1a, CRC-32C) of their base64 text, so validation after every edit
 /// does not decode the pictures again.
-fn checked_images() -> &'static Mutex<HashSet<(usize, u64, u32, u32, u32)>> {
-    static CHECKED: OnceLock<Mutex<HashSet<(usize, u64, u32, u32, u32)>>> = OnceLock::new();
+/// (base64 length, FNV-1a, CRC-32C, width, height).
+type ImageKey = (usize, u64, u32, u32, u32);
+
+fn checked_images() -> &'static Mutex<HashSet<ImageKey>> {
+    static CHECKED: OnceLock<Mutex<HashSet<ImageKey>>> = OnceLock::new();
     CHECKED.get_or_init(Default::default)
 }
 
