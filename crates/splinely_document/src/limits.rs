@@ -51,6 +51,8 @@ pub struct Limits {
     pub blend_tree_nodes: usize,
     /// Depth of one blend tree (root = 1).
     pub blend_tree_depth: usize,
+    /// Masked layers over all trees (each is expanded once per project).
+    pub blend_tree_masks: usize,
     pub behaviors: usize,
     /// Source bytes of one behavior script.
     pub behavior_source_bytes: usize,
@@ -100,6 +102,7 @@ pub const LIMITS: Limits = Limits {
     blend_trees: 1_000,
     blend_tree_nodes: 1_024,
     blend_tree_depth: 32,
+    blend_tree_masks: 1_024,
     behaviors: 256,
     behavior_source_bytes: 64 * 1024,
     followers: 10_000,
@@ -434,7 +437,16 @@ impl Project {
             l.embedded_image_bytes,
             "rawSvg data:image URIs",
         );
+        let clip_tracks: std::collections::HashMap<&str, usize> = if self.blend_trees.is_empty() {
+            Default::default()
+        } else {
+            self.clips
+                .iter()
+                .map(|c| (c.id.as_str(), c.tracks.len()))
+                .collect()
+        };
         let mut leaf_tracks = 0usize;
+        let mut masks = 0usize;
         for tree in &self.blend_trees {
             let (count, depth) = tree.root.size_and_depth();
             q.at_most(
@@ -452,14 +464,23 @@ impl Project {
             if q.error.is_some() {
                 break;
             }
+            let mut stack = vec![&tree.root];
+            while let Some(node) = stack.pop() {
+                if let BlendNode::Layers { layers } = node {
+                    masks += layers.iter().filter(|l| l.mask.is_some()).count();
+                }
+                stack.extend(node.children());
+            }
             tree.root.visit_clips(&mut |clip_id| {
-                leaf_tracks += self
-                    .clips
-                    .iter()
-                    .find(|c| c.id == clip_id)
-                    .map_or(0, |c| c.tracks.len());
+                leaf_tracks += clip_tracks.get(clip_id).copied().unwrap_or(0);
             });
         }
+        q.at_most(
+            "blendTreeMasks",
+            masks,
+            l.blend_tree_masks,
+            "all blend trees",
+        );
         for b in &self.behaviors {
             q.at_most(
                 "behaviorSourceBytes",

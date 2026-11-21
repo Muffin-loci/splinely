@@ -117,7 +117,7 @@ code `quota_exceeded`.
 | bones / boneDepth | 100 000 / 128 | actions / overrides | 100 000 / 200 000 |
 | groups / groupDepth | 100 000 / 32 | variables | 10 000 |
 | clips / tracks | 10 000 / 200 000 | blendSpaces / blendTrees | 1 000 / 1 000 |
-| keyframesPerTrack / keyframes | 100 000 / 1 000 000 | blendTreeNodes / blendTreeDepth | 1 024 / 32 |
+| keyframesPerTrack / keyframes | 100 000 / 1 000 000 | blendTreeNodes / blendTreeDepth / blendTreeMasks | 1 024 / 32 / 1 024 masked layers in all trees |
 | pathPointsPerPath / pathPoints | 1 000 000 / 8 000 000 coordinates | behaviors / behaviorSourceBytes | 256 / 64 KiB |
 | audioAssets / audioCues | 256 / 10 000 | audioAssetBytes / audioBytes | 32 / 48 MiB base64 |
 | embeddedImages / embeddedImageBytes | 32 / 8 MiB (`data:image/` in `rawSvg`) | textBytes / nameBytes | 64 KiB / 4 KiB |

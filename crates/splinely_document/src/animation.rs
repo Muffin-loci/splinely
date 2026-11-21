@@ -49,6 +49,9 @@ pub struct EvalIndex {
     clips: HashMap<String, usize>,
     /// Per clip, per track: the resolved target.
     clip_tracks: Vec<Vec<Option<TargetRef>>>,
+    /// Expanded blend-tree masks keyed by the mask's address in the project
+    /// this index was built from (so a frame never re-expands them).
+    masks: HashMap<usize, std::collections::HashSet<TargetRef>>,
     /// Node, bone, clip and track counts; a cheap mismatch guard.
     shape: [usize; 4],
 }
@@ -66,6 +69,7 @@ impl EvalIndex {
             bones: first_by_id(project.bones.iter().map(|b| b.id.as_str())),
             clips: first_by_id(project.clips.iter().map(|c| c.id.as_str())),
             clip_tracks: vec![],
+            masks: HashMap::new(),
             shape: [0; 4],
         };
         index.clip_tracks = project
@@ -73,6 +77,16 @@ impl EvalIndex {
             .iter()
             .map(|c| c.tracks.iter().map(|t| index.target(&t.node_id)).collect())
             .collect();
+        let masks: Vec<_> = crate::blend_tree::all_masks(project)
+            .into_iter()
+            .map(|m| {
+                (
+                    m as *const BlendMask as usize,
+                    crate::blend_tree::expand_mask(project, &index, m),
+                )
+            })
+            .collect();
+        index.masks = masks.into_iter().collect();
         index.shape = [
             project.nodes.len(),
             project.bones.len(),
@@ -87,6 +101,9 @@ impl EvalIndex {
             .get(id)
             .map(|i| TargetRef::Bone(*i))
             .or_else(|| self.nodes.get(id).map(|i| TargetRef::Node(*i)))
+    }
+    pub(crate) fn mask(&self, mask: &BlendMask) -> Option<&std::collections::HashSet<TargetRef>> {
+        self.masks.get(&(mask as *const BlendMask as usize))
     }
     pub(crate) fn clip_index(&self, id: &str) -> Option<usize> {
         self.clips.get(id).copied()

@@ -811,7 +811,7 @@
     return {...project,nodes,bones,clips,machines,assets,followers,blendSpaces,blendTrees,behaviors};
   }
   // ---- Resource quotas (mirror crates/splinely_document/src/limits.rs; a Rust test compares the numbers) ----
-  const LIMITS={nodes:100000,bones:100000,groups:100000,clips:10000,tracks:200000,keyframesPerTrack:100000,keyframes:1000000,stateMachines:1000,states:10000,transitions:50000,variables:10000,blendSpaces:1000,blendTrees:1000,blendTreeNodes:1024,blendTreeDepth:32,behaviors:256,behaviorSourceBytes:65536,followers:10000,audioAssets:256,audioCues:10000,audioAssetBytes:33554432,audioBytes:50331648,textBytes:65536,customJsBytes:4194304,rawSvgBytes:16777216,evaluationWorkPerFrame:2000000};
+  const LIMITS={nodes:100000,bones:100000,groups:100000,clips:10000,tracks:200000,keyframesPerTrack:100000,keyframes:1000000,stateMachines:1000,states:10000,transitions:50000,variables:10000,blendSpaces:1000,blendTrees:1000,blendTreeNodes:1024,blendTreeDepth:32,blendTreeMasks:1024,behaviors:256,behaviorSourceBytes:65536,followers:10000,audioAssets:256,audioCues:10000,audioAssetBytes:33554432,audioBytes:50331648,textBytes:65536,customJsBytes:4194304,rawSvgBytes:16777216,evaluationWorkPerFrame:2000000};
   const quotaError=(key,actual,where)=>new Error('resource quota exceeded: '+key+' '+actual+' > '+LIMITS[key]+' ('+where+')');
   const quota=(key,actual,where)=>{if(actual>LIMITS[key])throw quotaError(key,actual,where);};
   const utf8Length=s=>{let n=0;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);if(c<0x80)n++;else if(c<0x800)n+=2;else if(c>=0xd800 && c<0xdc00){n+=4;i++;}else n+=3;}return n;};
@@ -890,6 +890,7 @@
     if(!Array.isArray(v))throw new Error('blendTrees must be an array');
     const clipById=new Map(clips.map(c=>[c.id,c])), spaceClips=new Set((project.blendSpaces || []).flatMap(s=>(s.samples || []).map(x=>x.clipId)));
     const vars=project.variables || {}, unit=(w,what)=>{if(typeof w!=='number' || !Number.isFinite(w) || w<0 || w>1)throw new Error(what+' must be 0..1');};
+    let maskCount=0;
     const param=(tree,name)=>{const x=vars[name];if(typeof name!=='string' || typeof x!=='number' || !Number.isFinite(x) || Math.abs(x)>1e7)throw new Error('blend tree '+tree+': parameter '+name+' must be a declared numeric variable within +/- 10000000');};
     return v.map(t=>{
       if(!t || typeof t!=='object' || Object.keys(t).some(k=>!['id','autoplay','weight','root'].includes(k)) || typeof t.id!=='string' || !ID_RE.test(t.id))throw new Error('Invalid blend tree fields or ID');
@@ -929,7 +930,7 @@
             if(!l || typeof l!=='object' || Object.keys(l).some(k=>!['node','weight','weightParameter','mode','mask'].includes(k)))throw new Error('blend tree '+t.id+': invalid layer');
             unit(l.weight===undefined?1:l.weight,'blend tree '+t.id+': weights');if(l.weightParameter!==undefined)param(t.id,l.weightParameter);
             if(l.mode!==undefined && !['override','additive'].includes(l.mode))throw new Error('blend tree '+t.id+': layer mode must be override or additive');
-            if(l.mask!==undefined){const m=l.mask;if(!m || typeof m!=='object' || Object.keys(m).some(k=>!['targets','descendants'].includes(k)) || !Array.isArray(m.targets) || !m.targets.length || m.targets.length>4096)throw new Error('blend tree '+t.id+': mask needs 1..4096 targets');for(const x of m.targets)if(!ids.has(x))throw new Error('blend tree '+t.id+': mask target '+x+' is no node, bone or group');if(m.descendants!==undefined && typeof m.descendants!=='boolean')throw new Error('blend tree '+t.id+': mask descendants must be boolean');}
+            if(l.mask!==undefined){quota('blendTreeMasks',++maskCount,'all blend trees');const m=l.mask;if(!m || typeof m!=='object' || Object.keys(m).some(k=>!['targets','descendants'].includes(k)) || !Array.isArray(m.targets) || !m.targets.length || m.targets.length>4096)throw new Error('blend tree '+t.id+': mask needs 1..4096 targets');for(const x of m.targets)if(!ids.has(x))throw new Error('blend tree '+t.id+': mask target '+x+' is no node, bone or group');if(m.descendants!==undefined && typeof m.descendants!=='boolean')throw new Error('blend tree '+t.id+': mask descendants must be boolean');}
             stack.push([l.node,depth+1,additive || (i>0 && l.mode==='additive')]);
           });
         }
@@ -1099,16 +1100,18 @@
     const v=project.behaviors;if(v===undefined)return [];
     if(!Array.isArray(v))throw new Error('behaviors must be an array');
     const vars=project.variables || {};
+    // Maps, not scans: a hostile file may have many statements and nodes.
+    const clipMode=new Map(clips.map(c=>[c.id,c.blendMode])),nodeById=new Map(nodes.map(n=>[n.id,n])),boneIds=new Set(bones.map(x=>x.id)),assetIds=new Set(assets.map(a=>a.id));
     return v.map(b=>{
       if(!b || typeof b!=='object' || Object.keys(b).some(k=>!['id','source'].includes(k)) || typeof b.id!=='string' || !ID_RE.test(b.id))throw new Error('Invalid behavior fields or ID');
       let program;try{program=compileScript(b.source);}catch(e){throw new Error('behavior '+b.id+': '+e.message);}
       const fail=m=>{throw new Error('behavior '+b.id+': '+m);};
       for(const s of scriptStatements(program)){
         if(s.t==='set'){const x=vars[s.name];if(!['number','boolean','string'].includes(typeof x))fail('set '+s.name+': declare it as a number, boolean or string variable');}
-        if((s.t==='play' || s.t==='stop') && !clips.some(c=>c.id===s.clip))fail('unknown clip '+s.clip);
-        if(s.t==='fade' && !clips.some(c=>c.id===s.clip && c.blendMode!=='override'))fail('fade '+s.clip+': needs a weighted or additive clip');
-        if(s.t==='prop'){const bone=bones.some(x=>x.id===s.node) && ['x','y','rotation'].includes(s.property);const n=nodes.find(x=>x.id===s.node);const k=n && n.kind && n.kind.type;const ok=n && ({width:'rect',height:'rect',radius:'circle',fontSize:'text'}[s.property]?({width:'rect',height:'rect',radius:'circle',fontSize:'text'}[s.property]===k):s.property==='motionProgress'?!!n.motionPath:true);if(!bone && !ok)fail('prop '+s.node+'.'+s.property+': unknown node or property');}
-        if(s.t==='sound' && !assets.some(a=>a.id===s.asset))fail('unknown audio asset '+s.asset);
+        if((s.t==='play' || s.t==='stop') && !clipMode.has(s.clip))fail('unknown clip '+s.clip);
+        if(s.t==='fade' && !(clipMode.has(s.clip) && clipMode.get(s.clip)!=='override'))fail('fade '+s.clip+': needs a weighted or additive clip');
+        if(s.t==='prop'){const bone=boneIds.has(s.node) && ['x','y','rotation'].includes(s.property);const n=nodeById.get(s.node);const k=n && n.kind && n.kind.type;const ok=n && ({width:'rect',height:'rect',radius:'circle',fontSize:'text'}[s.property]?({width:'rect',height:'rect',radius:'circle',fontSize:'text'}[s.property]===k):s.property==='motionProgress'?!!n.motionPath:true);if(!bone && !ok)fail('prop '+s.node+'.'+s.property+': unknown node or property');}
+        if(s.t==='sound' && !assetIds.has(s.asset))fail('unknown audio asset '+s.asset);
       }
       return {id:b.id,program,frame:program.rules.some(r=>r.trigger.k==='frame'),events:program.rules.filter(r=>r.trigger.k==='event').map(r=>r.trigger.name)};
     });
@@ -1733,7 +1736,7 @@
     function maskSet(mask) {
       let set=maskCache.get(mask);if(set)return set;
       const bonesIn=new Set(),nodesIn=new Set(),groups=new Set();
-      for(const id of mask.targets){if(bones.has(id))bonesIn.add(id);else if(project.nodes.some(n=>n.id===id))nodesIn.add(id);else groups.add(id);}
+      for(const id of mask.targets){if(bones.has(id))bonesIn.add(id);else if(nodes.has(id))nodesIn.add(id);else groups.add(id);}
       const allGroups=list(project.groups).filter(g=>g);
       if(groups.size){
         for(let grew=true;grew;){grew=false;for(const g of allGroups)if(g.parentId!=null && groups.has(g.parentId) && !groups.has(g.id)){groups.add(g.id);grew=true;}}
