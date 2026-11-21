@@ -292,3 +292,8 @@ The real subprocess smoke compares results against the shared-library API.
 runtime ignores them (it has no DOM, focus or live region). Screen-reader
 semantics exist only in the browser web player, see
 [accessibility.md](accessibility.md).
+
+## Blend-Trees und Verhaltensskripte (0.6)
+
+- Neue Anfragen: `{"type":"playTree","treeId":"loco"}`, `pauseTree`, `stopTree`, `seekTree` (`time`), `setTreeWeight` (`weight`), `fadeTree` (`weight`, `duration`). Bäume haben eine eigene Uhr, laufen nur bei laufender Zeitleiste und integrieren ihre Sync-Phasen pro Tick mit den aktuellen Gewichten; `frame.trees` (nur wenn das Projekt Bäume hat) zeigt `id`, `time`, `active`, `playing`, `weight`, `phases`. Semantik: [BLENDING_SPEC.md](../BLENDING_SPEC.md).
+- `behaviors` laufen in der Runtime: Start-Regeln beim Erzeugen, Ereignisregeln für jedes verarbeitete Ereignis, Bild-Regeln einmal pro `tick` mit `dt`. Ihre Aktionen laufen durch denselben Pfad wie Zustandsaktionen. Skriptfehler sind keine Anfragefehler, sondern die neue Host-Aktion `{"type":"diagnostic","message":…}`; Hosts, die unbekannte Host-Aktionen ablehnen, müssen sie ergänzen. Ein Skript über dem Schrittbudget pro Bild wird abgeschaltet. `customJs` wird weiterhin nie ausgeführt. Sprache: [behaviors.md](behaviors.md).
