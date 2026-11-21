@@ -64,7 +64,7 @@ pub use follow::{blend_values, smooth_toward, StateFade};
 pub use groups::group_rig_bone;
 pub use history::*;
 pub use model::*;
-pub use morph::morph_paths;
+pub use morph::{morph_chain, morph_paths, Morph};
 pub use motion::{MOTION_MAX_CHORDS, MOTION_TOTAL_CHORDS};
 pub use project_file::MAX_PROJECT_FILE_BYTES;
 pub use svg::{EmbedFormat, SvgOptions, MAX_SVG_BYTES, MAX_SVG_GROUP_MARKUP_BYTES};

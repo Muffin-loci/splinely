@@ -303,12 +303,15 @@ pub enum ArrangeCommand {
     },
     /// Morph SOURCE into TARGET's outline: SOURCE becomes a morph-ready path, a new
     /// autoplay clip holds both shapes, TARGET is hidden. Prints the clip ID.
+    /// Several comma-separated targets morph in a chain (e.g. O,B,I letters);
+    /// shapes may have different numbers of subpaths and holes.
     Morph {
         input: String,
         #[arg(long)]
         source: String,
-        #[arg(long)]
-        target: String,
+        #[arg(long, value_delimiter = ',', required = true)]
+        target: Vec<String>,
+        /// Seconds per shape change.
         #[arg(long, default_value_t = 1.0, value_parser = number)]
         duration: f64,
         #[arg(long)]
@@ -1054,9 +1057,12 @@ pub fn run_arrange(command: ArrangeCommand) -> Result<Value> {
             output,
         } => {
             let mut project = load(&input)?;
-            check_nodes(&project, &[source.clone(), target.clone()])?;
+            let mut all = vec![source.clone()];
+            all.extend(target.iter().cloned());
+            check_nodes(&project, &all)?;
+            let targets: Vec<&str> = target.iter().map(String::as_str).collect();
             let id = project
-                .create_morph(&source, &target, duration)
+                .create_morph_chain(&source, &targets, duration)
                 .map_err(|e| failure("validation_error", e))?;
             return saved(&project, &output, json!({"clip": id}));
         }
