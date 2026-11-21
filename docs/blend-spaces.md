@@ -56,7 +56,7 @@ splinely-cli blend-space remove scene.sply --id locomotion --output scene.sply
 
 ## Editor
 
-The dedicated `blending_ui` module adds Additive to clip options and a collapsible **2D-Mischräume** section in the timeline: create/edit/delete spaces, choose weighted clips, edit sample positions and axis variable names, inspect multipliers and adjust authored parameters. Draft application is validated atomically and participates in normal document history. Invalid blend-mode changes are disabled; remove a clip's space sample before deleting that clip. Existing layer preview can start all non-override clips together, with independent clocks; weights are not audio gains. There is no triangulation canvas, sync-marker editor, or space-level time synchronization.
+The dedicated `blending_ui` module adds Additive to clip options and a collapsible **2D-Mischräume** section in the timeline: create/edit/delete spaces, choose weighted clips, edit sample positions and axis variable names, inspect multipliers and adjust authored parameters. Draft application is validated atomically and participates in normal document history. Invalid blend-mode changes are disabled; remove a clip's space sample before deleting that clip. Existing layer preview can start all non-override clips together, with independent clocks; weights are not audio gains. There is no triangulation canvas, sync-marker editor, or space-level time synchronization. For nesting, masks and sync groups with normalized time use [blend trees](../BLENDING_SPEC.md#blend-trees--additive-schema-1) (`blendTrees`, editor section *Mischbäume*).
 
 ### Translation handoff (catalogs intentionally not edited)
 

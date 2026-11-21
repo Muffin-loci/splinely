@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/splinely_document", "crates/splinely_editor", "crates/splinely_cli", "crates/splinely_viewer", "crates/splinely_runtime"]
+members = ["crates/splinely_document", "crates/splinely_editor", "crates/splinely_cli", "crates/splinely_viewer", "crates/splinely_runtime", "crates/splinely_native_plugin"]
 resolver = "2"
 
 [workspace.package]

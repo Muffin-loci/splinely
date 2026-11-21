@@ -631,3 +631,27 @@ fn native_initial_actions_do_not_consume_idle_time_before_activation() {
     e.dispatch_events(None);
     assert_eq!(e.blend_preview.layers["intro"].time, 0.);
 }
+
+#[test]
+fn preview_runs_behavior_scripts_through_the_bevy_system() {
+    let mut e = Editor::blank();
+    let mut p: Project = Project::from_json(include_str!(
+        "../../../runtime/tests/fixtures/blend-trees.json"
+    ))
+    .unwrap();
+    p.behaviors.push(splinely_document::Behavior {
+        id: "b".into(),
+        source: "on start { set speed = 1; } on click(box) { set lean = 0; emit poked; } on poked { prop box.opacity = 0.25; }".into(),
+    });
+    p.validate().unwrap();
+    e.project = p;
+    e.send_event("click".into(), Some("box".into()));
+    let log = e.event_log.join("\n");
+    assert!(log.contains("SetVariable { name: \"speed\""), "{log}");
+    assert!(log.contains("SetVariable { name: \"lean\""), "{log}");
+    assert!(log.contains("poked"), "{log}");
+    assert!(e
+        .runtime_overrides
+        .iter()
+        .any(|o| o.node_id == "box" && o.property == Property::Opacity));
+}

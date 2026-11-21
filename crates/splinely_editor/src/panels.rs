@@ -734,6 +734,7 @@ impl Editor {
             ));
         }
         blending_ui::spaces(ui, &mut p);
+        blend_tree_ui::trees(ui, &mut p);
         ui.label(tr("Spuren & Schlüssel (Experten)"));
         egui::ScrollArea::vertical()
             .id_salt("tracks_scroll")
@@ -1203,6 +1204,9 @@ impl Editor {
             self.machine_buffer =
                 serde_json::to_string_pretty(&self.project.state_machines).unwrap();
         }
+        if let Some(next) = behavior_ui::behaviors(ui, &self.project) {
+            self.commit(next);
+        }
         if let Some(machine) = self.project.state_machines.get(self.machine_index) {
             let active = self
                 .machines
@@ -1252,6 +1256,13 @@ impl Editor {
                 .collect();
             self.preview_actions(actions, &mut pending);
         }
+        if self.behavior_host.is_none() && !self.project.behaviors.is_empty() {
+            self.run_preview_behaviors(
+                splinely_document::script::Trigger::Start,
+                0.0,
+                &mut pending,
+            );
+        }
         if let Some(event) = event {
             pending.push_back(event);
         }
@@ -1264,6 +1275,16 @@ impl Editor {
             }
             self.event_log
                 .push(format!("{} › {:?}", event.name, event.target));
+            if !self.project.behaviors.is_empty() {
+                self.run_preview_behaviors(
+                    splinely_document::script::Trigger::Event {
+                        name: event.name.clone(),
+                        target: event.target.clone(),
+                    },
+                    0.0,
+                    &mut pending,
+                );
+            }
             for index in 0..self.machines.len() {
                 match self.machines[index].send(&self.project, &event) {
                     Ok(actions) => {

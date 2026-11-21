@@ -39,6 +39,7 @@ impl Editor {
                     );
                 }
             }
+            self.native_audio_lead(ui);
             if ui.button(tr("Native Audiovorschau stoppen")).clicked() {
                 self.disable_native_audio();
             }
@@ -62,6 +63,20 @@ impl Editor {
             ));
         });
     }
+    /// Scheduling-ahead control for ffplay voices (latency compensation).
+    pub(super) fn native_audio_lead(&mut self, ui: &mut egui::Ui) {
+        let mut lead_ms = self.audio_preview.lead() * 1000.0;
+        let response = ui
+            .add(
+                egui::Slider::new(&mut lead_ms, 0.0..=audio_preview::MAX_LEAD * 1000.0)
+                    .suffix(" ms")
+                    .text(tr("Vorlauf")),
+            )
+            .on_hover_text(tr("Startet ffplay so viel früher als den Einsatz, um seine Startverzögerung auszugleichen. Gemessen ca. 220 ms; je Rechner verschieden, keine Garantie."));
+        if response.changed() {
+            self.audio_preview.set_lead(lead_ms / 1000.0);
+        }
+    }
     pub(super) fn poll_native_audio(&mut self, ctx: &egui::Context) {
         let result = self
             .audio_loading
@@ -80,7 +95,8 @@ impl Editor {
             }
             self.audio_load_wanted = false;
             match result {
-                Ok(preview) => {
+                Ok(mut preview) => {
+                    preview.set_lead(self.audio_preview.lead());
                     self.audio_preview = preview;
                     self.audio_enabled = true;
                     // Clocks are supplied below, including clip-local scopes.

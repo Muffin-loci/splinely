@@ -57,8 +57,9 @@ Both encodings go through the same strict typed loading and `validate()`:
 unknown typed fields, duplicate members (also nested), integer tokens outside the
 signed/unsigned 64-bit range, lossy integer-to-model-float conversions,
 unsupported schema versions and invalid references/constraints fail. Missing
-model defaults remain allowed. There is no permissive migration that silently
-drops unknown authored data.
+model defaults remain allowed. Loading never silently drops unknown authored
+data; the only data loading removes is data of features that were deliberately
+retired (see *Migrations*), and `splinely-cli migrate` reports even that.
 
 Binary files are additionally checked structurally before any project rule
 (magic, version, size, CRC-32C, string table, UTF-8, tags, varints, floats,
@@ -71,6 +72,66 @@ writes go through a bounded writer. This is a byte limit, not an execution
 sandbox or a bound on every model allocation. CLI patch and context inputs use
 the same limit and must be JSON text. Exported SVG is not subject to the
 project-file limit.
+
+## Migrations
+
+Every historical format change is one pure step function
+(`splinely_document::migration::STEPS`, `Value → Value` plus a change log),
+applied in order. Schema 1 grew additively, so files carry no revision number:
+each step detects its own input and is idempotent. A future `schemaVersion`
+bump adds a chained `SCHEMA_STEPS` entry `N → N+1` (the engine and its tests
+already exercise such a chain); files with a newer `schemaVersion` are refused
+with an "update Splinely" message.
+
+| Step | Since | Repairs | Change |
+|---|---|---|---|
+| `forma-script-global` | 0.2.0 | Forma 0.1 | Warning only: `customJs` uses the old `forma`/`FormaRuntime` global. Code is never rewritten. |
+| `speech-removed` | 0.3.0 | Forma 0.1, Splinely 0.2 | Drops `speechCues` and `speak` actions (lossy unless `--keep-unknown`). |
+| `explicit-defaults` | 0.5.0 | hand-written 0.3–0.5 | Drops optional members written with their default (`[]`, `null`, `0`). |
+
+Normal loading runs these steps silently and still rejects unknown members.
+`splinely-cli migrate INPUT [--output FILE] [--keep-unknown]` runs them with a
+JSON report (`detectedRevision`, `applied[].changes[]` with JSON pointers and
+`lossy`, `warnings`, `preservedUnknown`). With `--keep-unknown`, members this
+version does not know (for example from a newer Splinely) and retired data are
+moved into `project.preserved` (JSON pointer → value) instead of failing.
+`preserved` is **inert**: never rendered, executed or interpreted by any host,
+limited to 256 entries / 1 MiB / depth 32, and its pointers can go stale after
+edits. Unknown enum variants (e.g. a new node kind) cannot be kept and still
+fail. Golden files: `crates/splinely_document/tests/migration_golden/` (real
+Forma 0.1 examples from the repository history plus hand-written cases).
+
+## Resource quotas
+
+One table, `splinely_document::LIMITS` (`splinely-cli limits` prints it),
+bounds every collection and size. `Project::validate` checks it first, in time
+linear in the document and before any per-item work, so loading (both
+encodings), every CLI/editor edit and the native runtime enforce it; the
+browser runtime's `normalize()` mirrors the same numbers (a Rust test compares
+them). Errors read `resource quota exceeded: KEY ACTUAL > LIMIT (where)`, CLI
+code `quota_exceeded`.
+
+| Key | Limit | Key | Limit |
+|---|---|---|---|
+| nodes | 100 000 | states / transitions | 10 000 / 50 000 |
+| bones / boneDepth | 100 000 / 128 | actions / overrides | 100 000 / 200 000 |
+| groups / groupDepth | 100 000 / 32 | variables | 10 000 |
+| clips / tracks | 10 000 / 200 000 | blendSpaces / blendTrees | 1 000 / 1 000 |
+| keyframesPerTrack / keyframes | 100 000 / 1 000 000 | blendTreeNodes / blendTreeDepth / blendTreeMasks | 1 024 / 32 / 1 024 masked layers in all trees |
+| pathPointsPerPath / pathPoints | 1 000 000 / 8 000 000 coordinates | behaviors / behaviorSourceBytes | 256 / 64 KiB |
+| audioAssets / audioCues | 256 / 10 000 | audioAssetBytes / audioBytes | 32 / 48 MiB base64 |
+| embeddedImages / embeddedImageBytes | 32 / 8 MiB (`data:image/` in `rawSvg`) | textBytes / nameBytes | 64 KiB / 4 KiB |
+| customJsBytes / rawSvgBytes | 4 / 16 MiB | nestingDepth | 64 (= `SPLY_MAX_DEPTH`) |
+| evaluationWorkPerFrame | 2 000 000 track samples | followers | 10 000 |
+
+`evaluationWorkPerFrame` is the static worst case (every clip track plus every
+blend-tree leaf's tracks); the browser runtime also counts tree samples per
+frame. Behavior scripts have their own step budgets (`docs/behaviors.md`).
+Quotas bound memory and work of hostile files; they are not an OS memory/CPU
+sandbox. Tests: `crates/splinely_document/tests/quotas.rs` (every class of
+limit, deep JSON, quota through the binary encoding, 1500 deterministic
+byte-level mutations of a real example in both encodings without a panic),
+`runtime/tests/blend-trees.test.cjs` (browser side).
 
 ## Atomic saves
 

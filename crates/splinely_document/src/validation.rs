@@ -38,6 +38,10 @@ pub const RESERVED_ID: &str = "splinely-project";
 /// Shortest clip duration in seconds; the JS runtime's normalize() uses the same.
 pub const MIN_CLIP_DURATION: f64 = 0.001;
 
+/// Document ID syntax (letters, digits, `_ - .`, starting with a letter or `_`).
+pub(crate) fn check_id(value: &str) -> Result {
+    id(value)
+}
 fn id(value: &str) -> Result {
     let mut chars = value.chars();
     require(
@@ -112,6 +116,7 @@ impl<'a> Index<'a> {
 
 impl Project {
     pub fn validate(&self) -> Result {
+        self.check_quotas()?;
         require(
             self.schema_version == SCHEMA_VERSION,
             format!("unsupported schema version {}", self.schema_version),
@@ -132,6 +137,8 @@ impl Project {
                 .chain(self.bones.iter().map(|n| n.id.as_str()))
                 .chain(self.clips.iter().map(|n| n.id.as_str()))
                 .chain(self.blend_spaces.iter().map(|n| n.id.as_str()))
+                .chain(self.blend_trees.iter().map(|n| n.id.as_str()))
+                .chain(self.behaviors.iter().map(|n| n.id.as_str()))
                 .chain(self.state_machines.iter().map(|n| n.id.as_str()))
                 .chain(self.audio_assets.iter().map(|n| n.id.as_str()))
                 .chain(self.audio_cues.iter().map(|n| n.id.as_str()))
@@ -280,6 +287,9 @@ impl Project {
             }
         }
         self.validate_blend_spaces()?;
+        self.validate_blend_trees()?;
+        self.validate_behaviors()?;
+        crate::migration::validate_preserved(&self.preserved)?;
         for c in &self.clips {
             validate_clip_weight(c.weight)?;
             require(

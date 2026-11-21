@@ -67,6 +67,10 @@ Schema. All canonical document fields are writable as JSON or with `apply`.
 | Move/scale/rotate/flip/align a whole rigged figure | `arrange … --nodes <every shape of the figure>` moves bones and keys with it |
 | Numeric and colour tracks; linear/step/ease/cubicBezier | `keyframe --value/--by/--color --easing`, JSON/`apply` |
 | Override/weighted clips and blendClip actions | `blend-clip`, JSON/`apply`; independent sampling via context |
+| Blend trees (nested 1D/2D, additive, masked layers, sync groups) | `blend-tree blend1d/set/weights/list/remove`; root node JSON per BLENDING_SPEC.md; tree clips must not be autoplay |
+| Behavior scripts (portable logic, no JS) | `behavior set/check/run`; prefer them over `customJs`: they run in the browser, natively and in the editor preview |
+| Older/foreign files | `migrate FILE` shows what changes; `--keep-unknown` keeps unknown members inert; `limits` shows every quota |
+| Compiled native plugins | `native-plugin inspect/trust/run`; only on the user's explicit request, never on your own |
 | Parallel state machines, states, guards, overrides, events, every action | `on` for events/actions/states; guards, overrides and other actions via JSON/`apply` |
 | Scalar typed variables | JSON/`apply` |
 | Embedded audio assets/cues/playAudio | JSON/`apply` |

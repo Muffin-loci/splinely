@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "name": "Blend tree fixture",
+  "width": 200,
+  "height": 200,
+  "nodes": [
+    {"id": "box", "kind": {"type": "rect", "x": 0, "y": 0, "width": 10, "height": 10},
+     "transform": {"x": 5, "y": 0}, "style": {"opacity": 1}},
+    {"id": "hand", "boneId": "arm", "kind": {"type": "circle", "cx": 0, "cy": 0, "radius": 2},
+     "style": {"opacity": 1}}
+  ],
+  "bones": [
+    {"id": "root", "x": 0, "y": 0, "rotation": 0, "length": 10},
+    {"id": "arm", "parentId": "root", "x": 0, "y": 0, "rotation": 0, "length": 5}
+  ],
+  "variables": {"speed": 0.5, "lean": 1, "wave": 0.5},
+  "clips": [
+    {"id": "walk", "duration": 1, "looping": true, "tracks": [
+      {"nodeId": "root", "property": "x", "keyframes": [
+        {"time": 0, "value": {"type": "number", "value": 0}},
+        {"time": 1, "value": {"type": "number", "value": 10}}]},
+      {"nodeId": "box", "property": "opacity", "keyframes": [
+        {"time": 0, "value": {"type": "number", "value": 0.5}}]}
+    ]},
+    {"id": "run", "duration": 2, "looping": true, "tracks": [
+      {"nodeId": "root", "property": "x", "keyframes": [
+        {"time": 0, "value": {"type": "number", "value": 0}},
+        {"time": 2, "value": {"type": "number", "value": 40}}]},
+      {"nodeId": "arm", "property": "rotation", "keyframes": [
+        {"time": 0, "value": {"type": "number", "value": 0}},
+        {"time": 2, "value": {"type": "number", "value": 90}}]}
+    ]},
+    {"id": "lean", "duration": 1, "tracks": [
+      {"nodeId": "root", "property": "rotation", "keyframes": [
+        {"time": 0, "value": {"type": "number", "value": 10}}]},
+      {"nodeId": "box", "property": "x", "keyframes": [
+        {"time": 0, "value": {"type": "number", "value": 7}}]}
+    ]},
+    {"id": "wave", "duration": 1, "looping": true, "tracks": [
+      {"nodeId": "arm", "property": "rotation", "keyframes": [
+        {"time": 0, "value": {"type": "number", "value": 0}},
+        {"time": 1, "value": {"type": "number", "value": 60}}]},
+      {"nodeId": "box", "property": "y", "keyframes": [
+        {"time": 0, "value": {"type": "number", "value": 99}}]}
+    ]}
+  ],
+  "blendTrees": [
+    {"id": "loco", "autoplay": true, "root": {"type": "layers", "layers": [
+      {"node": {"type": "additive", "weightParameter": "lean",
+        "base": {"type": "blend1d", "parameter": "speed", "children": [
+          {"position": 0, "node": {"type": "clip", "clipId": "walk", "syncGroup": "feet"}},
+          {"position": 1, "node": {"type": "clip", "clipId": "run", "syncGroup": "feet"}}]},
+        "additive": {"type": "clip", "clipId": "lean"}}},
+      {"node": {"type": "clip", "clipId": "wave"}, "weightParameter": "wave",
+       "mask": {"targets": ["arm"]}}
+    ]}}
+  ]
+}

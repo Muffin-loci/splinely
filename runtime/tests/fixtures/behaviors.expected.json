@@ -1,0 +1,208 @@
+[
+  {
+    "actions": [
+      {
+        "name": "speed",
+        "type": "setVariable",
+        "value": 7.0
+      },
+      {
+        "name": "count",
+        "type": "setVariable",
+        "value": 3.5
+      }
+    ],
+    "error": null,
+    "name": "start rule sets and reads back",
+    "steps": 10
+  },
+  {
+    "actions": [
+      {
+        "name": "speed",
+        "type": "setVariable",
+        "value": 0.3
+      },
+      {
+        "clipId": "walk",
+        "type": "playClip"
+      }
+    ],
+    "error": null,
+    "name": "frame with dt, when guard and min",
+    "steps": 16
+  },
+  {
+    "actions": [
+      {
+        "event": {
+          "name": "greet",
+          "target": "btn"
+        },
+        "type": "emit"
+      },
+      {
+        "event": {
+          "name": "any",
+          "target": null
+        },
+        "type": "emit"
+      }
+    ],
+    "error": null,
+    "name": "event target matching",
+    "steps": 2
+  },
+  {
+    "actions": [
+      {
+        "clipId": "walk",
+        "duration": 0.5,
+        "type": "blendClip",
+        "weight": 1.0
+      },
+      {
+        "clipId": "walk",
+        "duration": 0.0,
+        "type": "blendClip",
+        "weight": 0.0
+      }
+    ],
+    "error": null,
+    "name": "fade clamps and defaults",
+    "steps": 7
+  },
+  {
+    "actions": [
+      {
+        "nodeId": "dot",
+        "property": "opacity",
+        "type": "setProperty",
+        "value": {
+          "type": "number",
+          "value": 1.0
+        }
+      },
+      {
+        "nodeId": "dot",
+        "property": "radius",
+        "type": "setProperty",
+        "value": {
+          "type": "number",
+          "value": 0.0
+        }
+      },
+      {
+        "nodeId": "dot",
+        "property": "x",
+        "type": "setProperty",
+        "value": {
+          "type": "number",
+          "value": 12.5
+        }
+      }
+    ],
+    "error": null,
+    "name": "prop clamps opacity and sizes",
+    "steps": 7
+  },
+  {
+    "actions": [
+      {
+        "name": "count",
+        "type": "setVariable",
+        "value": 14.5
+      }
+    ],
+    "error": null,
+    "name": "math builtins",
+    "steps": 50
+  },
+  {
+    "actions": [
+      {
+        "name": "lit",
+        "type": "setVariable",
+        "value": true
+      },
+      {
+        "name": "mode",
+        "type": "setVariable",
+        "value": "happy"
+      }
+    ],
+    "error": null,
+    "name": "booleans, strings and state()",
+    "steps": 15
+  },
+  {
+    "actions": [
+      {
+        "name": "mode",
+        "type": "setVariable",
+        "value": "b"
+      }
+    ],
+    "error": null,
+    "name": "else if chain",
+    "steps": 10
+  },
+  {
+    "actions": [
+      {
+        "assetId": "beep",
+        "type": "playAudio"
+      },
+      {
+        "event": {
+          "name": "done",
+          "target": null
+        },
+        "type": "emit"
+      }
+    ],
+    "error": null,
+    "name": "sound and emit",
+    "steps": 2
+  },
+  {
+    "actions": [
+      {
+        "name": "count",
+        "type": "setVariable",
+        "value": 1.0
+      }
+    ],
+    "error": "expected a number",
+    "name": "runtime type error stops the run",
+    "steps": 5
+  },
+  {
+    "actions": [],
+    "error": "script step budget exceeded",
+    "name": "step budget",
+    "steps": 11
+  },
+  {
+    "actions": [],
+    "error": "unknown or non-scalar variable ghost",
+    "name": "unknown variable",
+    "steps": 2
+  },
+  {
+    "compileError": "line 1: unknown function fetch",
+    "name": "syntax: unknown function"
+  },
+  {
+    "compileError": "line 3: expected ';'",
+    "name": "syntax: missing semicolon line"
+  },
+  {
+    "compileError": "line 1: strings cannot contain line breaks or escapes",
+    "name": "syntax: string escape"
+  },
+  {
+    "compileError": "line 1: script nested deeper than 128",
+    "name": "syntax: too deep"
+  }
+]

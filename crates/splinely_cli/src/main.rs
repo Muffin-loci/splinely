@@ -10,7 +10,9 @@ use std::path::Path;
 mod a11y;
 mod assist;
 mod batch;
+mod behaviors;
 mod blend_spaces;
+mod blend_trees;
 mod blending;
 mod bones;
 mod clips;
@@ -22,6 +24,8 @@ mod isolated_preview;
 mod keyframes;
 mod lint;
 mod look;
+mod migrate;
+mod native_plugins;
 mod paths;
 mod plugins;
 mod scaffold;
@@ -208,6 +212,33 @@ enum Command {
     BlendSpace {
         #[command(subcommand)]
         command: blend_spaces::BlendSpaceCommand,
+    },
+    /// Author and inspect blend trees: nested 1D/2D blends, additive, masked layers, sync groups.
+    BlendTree {
+        #[command(subcommand)]
+        command: blend_trees::BlendTreeCommand,
+    },
+    /// Author, check and dry-run behavior scripts (the portable, sandboxed logic language).
+    Behavior {
+        #[command(subcommand)]
+        command: behaviors::BehaviorCommand,
+    },
+    /// Migrate an older project file to the current model and report every applied step.
+    Migrate {
+        input: String,
+        /// Where to save the migrated project (omit for a report only).
+        #[arg(long)]
+        output: Option<String>,
+        /// Keep members this version does not know in `preserved` (inert) instead of failing.
+        #[arg(long)]
+        keep_unknown: bool,
+    },
+    /// Print the resource quotas, script limits and registered migration steps.
+    Limits,
+    /// Native (cdylib) plugins: inspect, pin and run, only with explicit consent.
+    NativePlugin {
+        #[command(subcommand)]
+        command: native_plugins::NativePluginCommand,
     },
     /// Set an existing clip's authored blend settings; does not activate it.
     BlendClip {
@@ -974,6 +1005,15 @@ fn run(cli: Cli) -> Result<Value> {
         }
         Command::Capabilities => discovery::capabilities(),
         Command::BlendSpace { command } => blend_spaces::run(command),
+        Command::BlendTree { command } => blend_trees::run(command),
+        Command::Behavior { command } => behaviors::run(command),
+        Command::Migrate {
+            input,
+            output,
+            keep_unknown,
+        } => migrate::run(&input, output.as_deref(), keep_unknown),
+        Command::Limits => Ok(migrate::describe()),
+        Command::NativePlugin { command } => native_plugins::run(command),
         Command::BlendClip {
             input,
             output,
@@ -1393,7 +1433,7 @@ fn inspect(input: &str, options: &look::Options) -> Result<Value> {
         "stats":{"nodes":project.nodes.len(),"bones":project.bones.len(),"clips":project.clips.len(),
             "tracks":tracks,"keyframes":keyframes,"stateMachines":project.state_machines.len(),
             "audioAssets":project.audio_assets.len(),"audioCues":project.audio_cues.len(),
-            "followers":project.followers.len()},
+            "followers":project.followers.len(),"blendTrees":project.blend_trees.len(),"behaviors":project.behaviors.len(),"preserved":project.preserved.len()},
         "width":project.width,"height":project.height,
         "nodes":project.nodes.iter().map(|n| json!({"id":n.id,"name":n.name,"kind":n.kind,"visible":n.visible,"locked":n.locked,"originalKind":n.original_kind,"motionPath":n.motion_path})).collect::<Vec<_>>(),
         "bones":project_value(&project)?["bones"],

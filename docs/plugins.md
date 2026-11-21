@@ -1,14 +1,16 @@
 # Plugins: overview, trust model and walkthrough
 
-Splinely has three different kinds of plugins. They differ in what they can do and
+Splinely has four different kinds of plugins. They differ in what they can do and
 how much you must trust them. **None of them is loaded from project data, and no
-native library is ever loaded dynamically.**
+native library is ever loaded automatically** (kind 4 needs a hash pin and an
+explicit flag on every run).
 
 | Kind | Format | Runs where | Executes code? | Loaded how |
 | --- | --- | --- | --- | --- |
 | 1. **Declarative editor tools** | `splinely-plugin.json` (`tools`/`palette`) | Editor and CLI (`plugin apply`) | No – JSON data only | Discovered at editor start from the plugin folder; `plugin apply` takes an explicit path |
 | 2. **Browser runtime plugin** | one JavaScript file named by `runtime.entry` | Exported SVG / web player | **Yes – arbitrary JavaScript** | Only by `splinely-cli export --plugin DIR --trusted-js` (or an explicit host call `splinely.use(plugin)`) |
 | 3. **Trusted native editor plugin** | Rust source ([`plugin-templates/editor`](../plugin-templates/editor/README.md)) | Editor process | **Yes – full process privileges** | Only compiled in by the editor host's developer (compile-time `EditorPlugin`/`Projection::add_plugin`) |
+| 4. **Dynamic native plugin** | compiled `.so`/`.dylib`/`.dll` with the C ABI v1 ([`splinely_plugin.h`](../crates/splinely_native_plugin/include/splinely_plugin.h)) | the `splinely-cli` process | **Yes – full process privileges** | Only `splinely-cli native-plugin run … --allow-native-code` after `native-plugin trust` pinned its SHA-256 |
 
 Kinds 1 and 2 live together in **one plugin folder**; the manifest may declare editor
 tools, a runtime part, or both. Example: [`examples/plugins/hover-wiggle`](../examples/plugins/hover-wiggle/).
@@ -45,9 +47,53 @@ tools, a runtime part, or both. Example: [`examples/plugins/hover-wiggle`](../ex
   `sendBeacon`, `importScripts`, `import(`, `import.meta`, `eval(`, `Function(`, `</script`,
   `<!--`). A text scan is trivially bypassed (string concatenation, `globalThis["fe"+"tch"]`);
   it only catches accidents and lazy abuse. **Read the code (and its hash) before exporting.**
-- **Kind 3 is full-trust native code**, compiled in on purpose. There is no dynamic
-  loading, no signing, no permissions. Dynamically loadable native plugins are out of scope
-  and will not be added. See the template README.
+- **Kind 3 is full-trust native code**, compiled in on purpose. No signing, no
+  permissions. See the template README.
+- **Kind 4 is full-trust native code loaded at run time, behind consent.** See below.
+
+## Dynamic native plugins (kind 4)
+
+A plugin is a shared library that exports exactly `splinely_plugin_v1` returning a
+static `SplinelyPluginInfo` (`abi_version` = 1, `struct_size`, `id`, `name`,
+`version`, comma-separated `commands`, and `run(project_json, length, command,
+write, context)`). The host passes the project as JSON and collects the plugin's
+result through `write` into its own buffer; no plugin-allocated memory crosses
+the boundary. Loader: crate `splinely_native_plugin`.
+
+```sh
+splinely-cli native-plugin inspect ./libmy_plugin.so            # hash + format, NOT loaded
+splinely-cli native-plugin trust ./libmy_plugin.so --sha256 sha256:… --i-understand-native-code
+splinely-cli native-plugin run ./libmy_plugin.so --command tidy --input scene.sply --output scene.sply --allow-native-code
+splinely-cli native-plugin list | revoke --sha256 …              # pins in <config>/splinely/native-plugins.json
+```
+
+Order of checks, all before any plugin code runs except where stated:
+
+1. **No automatic loading.** Not from projects, plugin folders, the editor or the
+   viewer. `run` needs `--allow-native-code` every time.
+2. **Pin typed by the user.** `trust` hashes the file and only pins it when the
+   `--sha256` you typed (from `inspect`, after reviewing the source and build)
+   matches, plus `--i-understand-native-code`.
+3. **Hash check before `dlopen`.** Loading a library already runs its constructors,
+   so `run` reads the file (≤ 64 MiB), compares its SHA-256 with the pins and
+   refuses (`not_trusted`) on any difference.
+4. **No swap after the check.** The verified bytes are written to a fresh private
+   directory (mode 0700, `create_new`) and that copy is loaded; replacing the
+   original file afterwards has no effect.
+5. **Version handshake.** Only `splinely_plugin_v1` is looked up; `abi_version`
+   must equal 1 and `struct_size` cover the v1 struct; strings are read with
+   fixed bounds; unknown commands are refused (`unknown_command`).
+6. **Validated output.** At most 8 MiB (`output_too_large`); the result must load
+   as a strict, quota-checked project (`invalid_output`) before it is saved
+   atomically. A failing plugin leaves the output file untouched.
+
+**Not a sandbox:** an approved plugin runs inside `splinely-cli` with your
+rights (files, network, memory) and can crash the process; pinning only
+guarantees that the code you approved is the code that runs. Running it in the
+CLI rather than the editor keeps a crash out of your editing session. No
+registry, signatures, permissions or hot reload. Tested with a real C plugin
+built during `cargo test -p splinely_native_plugin` (echo, rename, garbage
+output, output flood, missing entry point, changed file after pinning).
 
 ## Writing the editor part (kind 1): `addBehavior`
 
@@ -188,6 +234,6 @@ the persistent diagnostics of broken plugins.
 
 - Supported: JSON editor tools incl. `addBehavior`; runtime hook API v1; explicit trusted CLI export
   with hash-pinned metadata; sandboxed isolated preview with plugins; CLI `plugin list|validate|apply`.
-- Not supported: loading native libraries at runtime; a plugin sandbox/permission system; plugin
+- Not supported: loading native libraries automatically or from the editor; a plugin sandbox/permission system; plugin
   signatures or a registry; hot reload; runtime plugins in the editor's native viewer; exporting runtime
   plugins from the editor GUI; ES modules/imports inside the plugin file; plugin-defined project formats.

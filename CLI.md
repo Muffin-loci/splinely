@@ -75,8 +75,11 @@ Errors emit **only** JSON on stderr and exit with status 1:
 Error codes include `invalid_arguments`, `read_error`, `invalid_json`,
 `invalid_project`, `validation_error`, `unknown_field`, `data_loss`, `write_error`,
 `export_error`, `evaluation_error`, `invalid_context`, `invalid_time`, `not_found`,
-`conversion_error`, `check_failed` and `stdout_error`. `hint` is always present
-for these codes except `stdout_error`.
+`conversion_error`, `check_failed`, `quota_exceeded`, `unsupported_schema`,
+`invalid_tree`, `invalid_script`, `consent_required`, `not_trusted`,
+`hash_mismatch`, `bad_handshake`, `abi_mismatch`, `load_error`,
+`plugin_failed`, `invalid_output`, `output_too_large` and `stdout_error`.
+`hint` is always present for the classic codes except `stdout_error`.
 
 If Splinely itself crashes, it prints `internal_error` instead and exits with
 status 101. That error also carries `reportUrl`: a pre-filled GitHub issue
@@ -677,3 +680,60 @@ strictly between 0 and 1. Handle command indices include M/Z; Q supports only
 control1, C supports control1/control2, and applicable commands support anchor.
 Edits recompute tight bounds and preserve unrelated data and `originalKind`;
 changed geometry generally prevents `convert-back`.
+
+## Migrations and quotas (`migrate`, `limits`)
+
+```sh
+splinely-cli migrate old.forma.json                       # report only (JSON), nothing written
+splinely-cli migrate old.forma.json --output scene.sply   # write the migrated project
+splinely-cli migrate newer.json --keep-unknown --output scene.sply   # unknown members → project.preserved (inert)
+splinely-cli limits                                       # quota table, script limits, migration steps
+```
+
+The report lists `detectedRevision`, every applied step with JSON-pointer
+changes and `lossy`, `warnings` (e.g. Forma-era `customJs`) and
+`preservedUnknown`. Without `--keep-unknown` an unknown member fails with
+`unknown_field` and a hint. Quota violations anywhere (load, edit, export)
+fail with `quota_exceeded`. Details: [docs/sply-format.md](docs/sply-format.md).
+
+## Blend trees (`blend-tree`)
+
+```sh
+splinely-cli blend-tree blend1d scene.sply --id gait --parameter speed --child walk:0 --child run:1 --sync feet --autoplay --output scene.sply
+splinely-cli blend-tree set scene.sply --id loco --root @loco-root.json --autoplay --output scene.sply
+splinely-cli blend-tree set scene.sply --id wave --root '{"type":"clip","clipId":"wave"}' --weight 0.5 --output scene.sply
+splinely-cli blend-tree list scene.sply                   # leaf weights, sync-group lengths, the trees
+splinely-cli blend-tree weights scene.sply --id loco --var speed=0.75 --var lean=0
+splinely-cli blend-tree remove scene.sply --id loco --output scene.sply
+splinely-cli evaluate scene.sply --time 0 --context ctx.json   # {"trees":[{"treeId":"loco","time":0.5}],"treeWeights":{"loco":1},"syncPhases":{"loco/feet":0.25}}
+```
+
+`set` reads the root node strictly (unknown fields fail) and validates the
+whole project before saving; `blend1d` creates the parameter variable at 0 if
+missing. Semantics: [BLENDING_SPEC.md](BLENDING_SPEC.md).
+
+## Behavior scripts (`behavior`)
+
+```sh
+splinely-cli behavior set scene.sply --id faster --source 'on click(box) { set speed = min(1, speed + 0.25); play wave; }' --output scene.sply
+splinely-cli behavior check @script.sbs            # syntax only
+splinely-cli behavior run scene.sply --id faster --trigger click:box [--dt 0.016] [--time 2]
+splinely-cli behavior list scene.sply
+```
+
+`run` is a dry run: it prints the actions one trigger would emit, with steps and
+the error (if any); nothing is saved. Language and limits:
+[docs/behaviors.md](docs/behaviors.md).
+
+## Dynamic native plugins (`native-plugin`)
+
+```sh
+splinely-cli native-plugin inspect ./libplugin.so                    # SHA-256 + format, never loads it
+splinely-cli native-plugin trust ./libplugin.so --sha256 sha256:… --i-understand-native-code
+splinely-cli native-plugin run ./libplugin.so --command NAME --input in.sply --output out.sply --allow-native-code
+splinely-cli native-plugin list | revoke --sha256 …   [--store PATH]
+```
+
+Native code with your rights, not a sandbox; loaded only after the pin matches
+and only with `--allow-native-code`; the output is validated before it is
+saved. C ABI and checks: [docs/plugins.md](docs/plugins.md#dynamic-native-plugins-kind-4).

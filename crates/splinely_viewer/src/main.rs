@@ -35,7 +35,7 @@ enum RuntimeArg {
     name = "splinely-viewer",
     version,
     about = "Native playback of trusted interactive SVGs and authored Splinely projects",
-    after_help = "RUNTIMES:\n  --runtime js    (default) the JavaScript runtime runs in the webview; SVG and project input.\n  --runtime rust  the viewer starts the Rust runtime in-process and shows its frames; project input\n                  only. customJs is NOT executed and audio is NOT played (a diagnostic is shown);\n                  --trusted-js is rejected. If the Rust runtime cannot load the project, the viewer\n                  reports why and falls back to the JS runtime."
+    after_help = "RUNTIMES:\n  --runtime js    (default) the JavaScript runtime runs in the webview; SVG and project input.\n  --runtime rust  the viewer starts the Rust runtime in-process and shows its frames; project input\n                  only. customJs is NOT executed (behavior scripts are: they are the sandboxed\n                  native alternative) and audio is NOT played (a diagnostic is shown);\n                  --trusted-js is rejected. If the Rust runtime cannot load the project, the viewer\n                  reports why and falls back to the JS runtime."
 )]
 struct Args {
     /// Trusted SVG or authored Project path (binary or JSON .sply/.json detected automatically).
