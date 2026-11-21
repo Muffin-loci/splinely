@@ -1467,7 +1467,12 @@ fn animation(project: &Project, full: bool, focus: Option<&str>) -> Value {
             let bound: Vec<&str> = project
                 .nodes
                 .iter()
-                .filter(|n| n.bone_id.as_deref() == Some(&b.id))
+                .filter(|n| {
+                    n.bone_id.as_deref() == Some(&b.id)
+                        || n.skin
+                            .as_ref()
+                            .is_some_and(|s| s.bones.iter().any(|x| x.bone == b.id))
+                })
                 .map(|n| n.id.as_str())
                 .collect();
             let parent = match &b.parent_id {
@@ -1505,6 +1510,52 @@ fn animation(project: &Project, full: bool, focus: Option<&str>) -> Value {
         .collect();
     let mut out = json!({"clips": clips, "interactions": interactions, "stateMachines": machines,
         "followers": followers, "bones": bones, "motionPaths": motion});
+    let ik: Vec<Value> = project
+        .ik_constraints
+        .iter()
+        .map(|c| {
+            json!(format!(
+                "{}: the last {} bone(s) up to {} reach for {}{}{}",
+                c.id,
+                c.chain,
+                c.bone,
+                c.target,
+                c.pole
+                    .as_ref()
+                    .map(|p| format!(", bending toward {p}"))
+                    .unwrap_or_default(),
+                if c.limits.is_empty() {
+                    String::new()
+                } else {
+                    format!(", {} joint limit(s)", c.limits.len())
+                }
+            ))
+        })
+        .collect();
+    if !ik.is_empty() {
+        out["ikChains"] = json!(ik);
+    }
+    let skins: Vec<Value> = project
+        .nodes
+        .iter()
+        .filter(|n| relevant(&n.id))
+        .filter_map(|n| {
+            n.skin.as_ref().map(|s| {
+                json!(format!(
+                    "{} bends with bones {}",
+                    n.id,
+                    s.bones
+                        .iter()
+                        .map(|b| b.bone.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ))
+            })
+        })
+        .collect();
+    if !skins.is_empty() {
+        out["skins"] = json!(skins);
+    }
     let hidden_rig = project.bones.len()
         - project
             .bones
