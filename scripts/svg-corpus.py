@@ -173,7 +173,7 @@ before = sweep(str(Path(args.baseline).resolve()), files, 'before', False) if ar
 
 
 def pct(s):
- text = f"{s['imported']}/{s['files']} ({100 * s['imported'] / max(1, s['files']):.1f} %)"
+ text = f"{s['imported']}/{s['files']} ({100 * s['imported'] / max(1, s['files']):.1f} %) imported"
  if s['pixelChecked']:
   text += f", pixel match {s['pixelMatch']}/{s['pixelChecked']} ({100 * s['pixelMatch'] / s['pixelChecked']:.1f} %)"
  return text
@@ -194,8 +194,8 @@ if before:
 present = [r for r in results if r.get('status') != 'missing']
 print(f'fixtures: {len(present)} present ({sum(r.get("imported", False) for r in present)} imported), {len(results) - len(present)} missing')
 if before:
- print(f'coverage before: {pct(before)} imported, {before["lossless"]} without losses; rejections: {top(before["rejections"])}')
-print(f'coverage after:  {pct(after)} imported, {after["lossless"]} without losses; rejections: {top(after["rejections"])}')
+ print(f'coverage before: {pct(before)}, {before["lossless"]} without losses; rejections: {top(before["rejections"])}')
+print(f'coverage after:  {pct(after)}, {after["lossless"]} without losses; rejections: {top(after["rejections"])}')
 print(f'  approximated: {top(after["approximated"])}')
 print(f'  dropped:      {top(after["dropped"])}')
 print(f'PASS: manifest {out / "manifest.json"}')

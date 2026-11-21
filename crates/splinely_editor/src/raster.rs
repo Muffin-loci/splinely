@@ -41,6 +41,7 @@ impl Raster {
     }
 
     /// Like `paint`, multiplying the image by `tint` (onion-skin ghosts).
+    #[allow(clippy::too_many_arguments)]
     pub fn paint_tinted(
         &mut self,
         painter: &egui::Painter,

@@ -69,9 +69,15 @@ Public entry points:
 - `Runtime::tick(&mut self, delta: f64) -> Result<Response>` advances seconds.
 - `Runtime::request_json(&mut self, json: &str) -> Result<String>` accepts one
   serialized `Request` and returns a serialized `Response` (not an ABI envelope).
+- `Runtime::frame_svg(&self) -> Result<String>` renders the current frame as static
+  SVG markup (clip paths, masks, filters, embedded images; no metadata or script).
 
 `Result<T>` uses `splinely_document::DocumentError`. `Response` contains `frame` and
-`hostActions`. `Frame` contains `time`, `running`, `states`, `variables`, `clips`,
+`hostActions` (and `svg` for `renderSvg`). Evaluated nodes keep `effects` (clip/mask
+references, filter primitives), `strokeStyle` and `image` kinds; matte member nodes
+are evaluated like any node and are drawn only inside their matte (`project().mattes`),
+image pixels come from `project().image_assets`. Hosts without their own compositor can
+draw `svg` with any SVG renderer instead. `Frame` contains `time`, `running`, `states`, `variables`, `clips`,
 `nodes`, `bones`; each clip reports `id`, `time`, `active`, `playing`, `weight`.
 Private fade state is not serialized. Successful execute/event/tick calls drain
 host output exactly once. `new` runs entries once and retains their host output
@@ -102,6 +108,7 @@ canonical core types.
 | `clearOverrides` | none |
 | `schedule` | unique nonempty `id`, `time`, optional `data`, optional `event` |
 | `cancelCallback` | `id` (missing registration is a no-op) |
+| `renderSvg` | none: evaluates like `evaluate` and adds the frame as SVG in `svg` |
 
 All times/deltas/durations must be finite and nonnegative; weights are finite
 [0,1]. Unknown IDs, wrong scalar variable types and invalid node/bone patches

@@ -95,7 +95,7 @@ never happens automatically.
 | `on INPUT --event E [--target NODE] [--play CLIP] [--stop CLIP] [--set N.P=V] [--from S] [--to S]` | Add an interaction (state-machine transition) |
 | `schema` | Complete canonical field/default guide, action/value templates and validated project examples (not formal JSON Schema) |
 | `capabilities` | Features, limitations, model and command/argument metadata sourced from the CLI parser |
-| `import-svg INPUT --output PATH [--strict] [--report FILE\|-]` | Import paths, text, gradients and SVG data-URI images as editable nodes with a structured import `report` (imported/approximated/dropped); reject unsupported appearance/external resources. `--strict` fails on any approximation/drop. Details: [docs/svg-import.md](docs/svg-import.md) |
+| `import-svg INPUT --output PATH [--strict] [--report FILE\|-] [--allow-local-images]` | Import an arbitrary SVG as editable nodes (paths, text, gradients, groups, clip paths, masks, basic filters, raster/SVG images, stylesheets, `<use>`, markers, dashes) with a structured import `report` (imported/approximated/dropped). Remote files are never fetched; `--allow-local-images` embeds `<image>` files inside the SVG's own directory (otherwise dropped as `image-local-consent`). Hostile input (size, nesting, expansion, unsafe DTD) is refused as a whole. `--strict` fails on any approximation/drop. Details: [docs/svg-import.md](docs/svg-import.md) |
 | `keyframe INPUT --clip ID --target ID --property PROPERTY --time N (--value N \| --by N \| --color C \| --gradient SPEC \| --path D) [--easing E] [--autoplay] [--loop]` | Insert/replace a key (numeric, colour, gradient, path); creates the clip if needed and a start key at 0 s for new tracks |
 | `blend-clip INPUT --clip ID [--weight 0..1] [--mode weighted\|override] --output PATH` | Set existing clip's authored blend settings; defaults weighted/1; does not activate it |
 | `path-insert INPUT ID --segment N [--t 0.5] --output PATH` | Shape-preserving split of a zero-based L/Q/C segment (M/Z excluded) |
@@ -133,7 +133,7 @@ never happens automatically.
 | `arrange scale INPUT --nodes … --sx N [--sy N] [--anchor-x X --anchor-y Y] --output PATH` | Scale around a point (default: centre). Non-uniform only for shapes rotated by multiples of 90° |
 | `arrange rotate INPUT --nodes … --degrees N [--pivot-x X --pivot-y Y] --output PATH` | Rotate clockwise around a point (default: centre) |
 | `arrange boolean INPUT --nodes A,B,… --op union\|difference\|intersection\|exclusion --output PATH` | Replace ≥2 shapes with one path that keeps curves; returns its `id`. Difference = bottom-most minus the others |
-| `arrange morph INPUT --source A --target B [--duration 1] --output PATH` | Make A a morph-ready path, add an autoplay clip morphing A into B's outline (as placed on the canvas), hide B; returns `clip` |
+| `arrange morph INPUT --source A --target B[,C…] [--duration 1] --output PATH` | Make A a morph-ready path, add an autoplay clip morphing A into B's outline (and on through C … , `--duration` seconds per change, as placed on the canvas), hide the targets; shapes may differ in subpaths and holes (holes are matched; extra ones grow from/shrink to a point); returns `clip` |
 | `arrange group INPUT --nodes … [--name NAME] --output PATH` | Group nodes under their common group (nested groups); returns the new group `id`. Members are made contiguous in the stacking order |
 | `arrange ungroup INPUT --nodes … --output PATH` | Dissolve the outermost group of each node (one level) |
 | `arrange order INPUT --nodes … --to front\|forward\|backward\|back --output PATH` | Change stacking order, keeping the moved shapes' relative order |
@@ -345,10 +345,13 @@ keep the bottom-most shape's style, gradient, layer position and group.
 
 Animated gradients: `keyframe --property gradient --gradient SPEC` keys the whole
 gradient (kind and stop count must match the node's gradient); angle, stop
-offsets and colours interpolate. Morphing: `arrange morph` normalises two
-outlines to the same structure (cubic segments, matched subpaths, start point
-and winding); `keyframe --property d --path D` adds further keys of that
-structure. Both also run in the exported browser runtime. Text cannot take part (convert it in an external tool first).
+offsets and colours interpolate. Morphing: `arrange morph` normalises two or
+more outlines to the same structure (cubic segments, subpaths matched through
+their outline/hole tree by position, size and role, start point and winding;
+subpaths without a partner grow from or shrink to a point, new holes open in
+drawn material; the fill rule that draws every shape exactly is kept, e.g.
+`--target b,i` for an O → B → I letter morph); `keyframe --property d --path D`
+adds further keys of that structure. Both also run in the exported browser runtime. Text cannot take part (convert it in an external tool first).
 The result is a normal path that every editor tool, export and runtime supports.
 
 Groups live in `project.groups` (`id`, `name`, `parentId`, optional `rig`, see
@@ -358,8 +361,11 @@ first) and all groups; exports wrap members in nested `<g id="…">` elements.
 `import-svg` keeps `<g id="…">` as groups, imports `<text>` as text nodes and
 linear/radial gradient fills (stops, units, transform, href inheritance; stroke
 gradients become their first stop colour), and reports everything approximated or
-dropped in `report` (`error.importReport` when refused). Raster `data:` images are
-validated but dropped (no image node kind); SVG data-URI images become groups. The
+dropped in `report` (`error.importReport` when refused). Clip paths and masks
+become `mattes` (member nodes stay editable and animatable), filters become
+`effects.filter` primitive chains, raster images become `image` nodes with
+`imageAssets` (validated and decoded), patterns are rasterized, stylesheets are
+folded into inline styles; SVG data-URI images become clipped groups. The
 project stores `svgImport` hashes; `inspect` returns `svgSourceSync`
 (`inSync`/`visualEdited`/`sourceEdited`/`both`/`noBaseline`). See [docs/svg-import.md](docs/svg-import.md). `convert-to-path` also outlines text with
 local system fonts. Ruler guides are stored in `project.guides`.
