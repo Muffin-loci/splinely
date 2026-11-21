@@ -257,3 +257,99 @@ fn mutated_files_never_panic() {
         assert!(result.is_ok(), "panic on mutation round {round}");
     }
 }
+
+/// Cross-references (scripts → nodes, tree leaves → clips, masks → rig) are
+/// resolved through maps: a file at the quotas validates in bounded time.
+#[test]
+fn hostile_cross_references_validate_in_linear_time() {
+    let start = std::time::Instant::now();
+    let mut p = Project::default();
+    p.nodes = (0..50_000).map(|i| rect(format!("n{i}"))).collect();
+    let body = "prop n49999.x = 1;".repeat(2_000);
+    p.behaviors = (0..20)
+        .map(|i| Behavior {
+            id: format!("b{i}"),
+            source: format!("on start {{ {body} }}"),
+        })
+        .collect();
+    p.clips = (0..5_000)
+        .map(|i| Clip {
+            audio_cues: vec![],
+            id: format!("c{i}"),
+            name: String::new(),
+            duration: 1.0,
+            looping: false,
+            autoplay: false,
+            blend_mode: BlendMode::Override,
+            weight: 1.0,
+            tracks: vec![],
+        })
+        .collect();
+    p.variables.insert("s".into(), serde_json::json!(0));
+    let leaves: Vec<Blend1dChild> = (0..256)
+        .map(|i| Blend1dChild {
+            position: i as f64,
+            node: BlendNode::Clip {
+                clip_id: format!("c{}", 4_999 - i),
+                speed: 1.0,
+                sync_group: None,
+            },
+        })
+        .collect();
+    p.blend_trees = (0..200)
+        .map(|i| BlendTree {
+            id: format!("t{i}"),
+            autoplay: false,
+            weight: 1.0,
+            root: BlendNode::Layers {
+                layers: vec![
+                    BlendLayer {
+                        node: BlendNode::Blend1d {
+                            parameter: "s".into(),
+                            children: leaves.clone(),
+                        },
+                        weight: 1.0,
+                        weight_parameter: None,
+                        mode: LayerMode::Override,
+                        mask: None,
+                    },
+                    BlendLayer {
+                        node: BlendNode::Clip {
+                            clip_id: "c0".into(),
+                            speed: 1.0,
+                            sync_group: None,
+                        },
+                        weight: 1.0,
+                        weight_parameter: None,
+                        mode: LayerMode::Override,
+                        mask: Some(BlendMask {
+                            targets: (0..4096).map(|k| format!("n{k}")).collect(),
+                            descendants: true,
+                        }),
+                    },
+                ],
+            },
+        })
+        .collect();
+    p.validate().unwrap();
+    let index = p.eval_index().unwrap();
+    let ctx = EvaluationContext {
+        trees: TreeContext {
+            trees: Some(
+                p.blend_trees
+                    .iter()
+                    .map(|t| TreePlayback {
+                        tree_id: t.id.clone(),
+                        time: 0.5,
+                    })
+                    .collect(),
+            ),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    for _ in 0..3 {
+        p.evaluate_frame(&index, 0.5, &ctx).unwrap();
+    }
+    assert!(start.elapsed().as_secs() < 60, "took {:?}", start.elapsed());
+}

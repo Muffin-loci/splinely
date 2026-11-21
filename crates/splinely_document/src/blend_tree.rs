@@ -592,12 +592,13 @@ impl TreeEval<'_> {
                         continue;
                     }
                     let mask = layer.mask.as_ref().map(|m| self.mask_set(m));
+                    let mask = mask.as_deref();
                     let top = self.eval(&layer.node);
                     match layer.mode {
-                        LayerMode::Additive => self.add_onto(&mut pose, &top, w, mask.as_ref()),
+                        LayerMode::Additive => self.add_onto(&mut pose, &top, w, mask),
                         LayerMode::Override => {
                             for ch in &top.order {
-                                if mask.as_ref().is_some_and(|m| !m.contains(&ch.0)) {
+                                if mask.is_some_and(|m| !m.contains(&ch.0)) {
                                     continue;
                                 }
                                 let below = pose
@@ -669,87 +670,108 @@ impl TreeEval<'_> {
             pose.put(*ch, value);
         }
     }
-    fn mask_set(&self, mask: &BlendMask) -> HashSet<TargetRef> {
-        let p = self.project;
-        let mut bones: HashSet<&str> = HashSet::new();
-        let mut nodes: HashSet<&str> = HashSet::new();
-        let mut groups: HashSet<&str> = HashSet::new();
-        for t in &mask.targets {
-            if self.index.bone(t).is_some() {
-                bones.insert(t);
-            } else if self.index.node(t).is_some() {
-                nodes.insert(t);
-            } else {
-                groups.insert(t);
+    fn mask_set(&self, mask: &BlendMask) -> std::borrow::Cow<'_, HashSet<TargetRef>> {
+        match self.index.mask(mask) {
+            Some(set) => std::borrow::Cow::Borrowed(set),
+            None => std::borrow::Cow::Owned(expand_mask(self.project, self.index, mask)),
+        }
+    }
+}
+
+/// Expand a mask to its targets in time linear in the project (parent → child
+/// maps, one breadth-first walk). `EvalIndex::build` caches every mask.
+pub(crate) fn expand_mask(
+    project: &Project,
+    index: &EvalIndex,
+    mask: &BlendMask,
+) -> HashSet<TargetRef> {
+    let mut bone_children: HashMap<&str, Vec<&str>> = HashMap::new();
+    for b in &project.bones {
+        if let Some(parent) = &b.parent_id {
+            bone_children.entry(parent).or_default().push(&b.id);
+        }
+    }
+    let mut group_children: HashMap<&str, Vec<&str>> = HashMap::new();
+    for g in &project.groups {
+        if let Some(parent) = &g.parent_id {
+            group_children.entry(parent).or_default().push(&g.id);
+        }
+    }
+    let mut bones: HashSet<&str> = HashSet::new();
+    let mut nodes: HashSet<&str> = HashSet::new();
+    let mut groups: HashSet<&str> = HashSet::new();
+    let mut group_queue = vec![];
+    for t in &mask.targets {
+        if index.bone(t).is_some() {
+            bones.insert(t);
+        } else if index.node(t).is_some() {
+            nodes.insert(t);
+        } else if groups.insert(t) {
+            group_queue.push(t.as_str());
+        }
+    }
+    while let Some(g) = group_queue.pop() {
+        for child in group_children.get(g).into_iter().flatten() {
+            if groups.insert(child) {
+                group_queue.push(child);
             }
         }
-        // Groups: nested groups first (bounded by group count), then members and rigs.
-        if !groups.is_empty() {
-            loop {
-                let before = groups.len();
-                for g in &p.groups {
-                    if g.parent_id
-                        .as_deref()
-                        .is_some_and(|parent| groups.contains(parent))
-                    {
-                        groups.insert(&g.id);
-                    }
-                }
-                if groups.len() == before {
-                    break;
-                }
-            }
-            for g in &p.groups {
-                if groups.contains(g.id.as_str()) {
-                    if let Some(rig) = &g.rig {
-                        bones.extend([
-                            rig.move_bone.as_str(),
-                            rig.turn_bone.as_str(),
-                            rig.attach_bone.as_str(),
-                        ]);
-                    }
-                }
-            }
-            for n in &p.nodes {
-                if n.group.as_deref().is_some_and(|g| groups.contains(g)) {
-                    nodes.insert(&n.id);
-                }
+    }
+    if !groups.is_empty() {
+        for g in &project.groups {
+            if let (true, Some(rig)) = (groups.contains(g.id.as_str()), &g.rig) {
+                bones.extend([
+                    rig.move_bone.as_str(),
+                    rig.turn_bone.as_str(),
+                    rig.attach_bone.as_str(),
+                ]);
             }
         }
-        if mask.descendants && !bones.is_empty() {
-            loop {
-                let before = bones.len();
-                for b in &p.bones {
-                    if b.parent_id
-                        .as_deref()
-                        .is_some_and(|parent| bones.contains(parent))
-                    {
-                        bones.insert(&b.id);
-                    }
-                }
-                if bones.len() == before {
-                    break;
-                }
-            }
-        }
-        for n in &p.nodes {
-            if n.bone_id.as_deref().is_some_and(|b| bones.contains(b)) {
+        for n in &project.nodes {
+            if n.group.as_deref().is_some_and(|g| groups.contains(g)) {
                 nodes.insert(&n.id);
             }
         }
-        let mut out = HashSet::new();
-        for b in bones {
-            if let Some(i) = self.index.bone(b) {
-                out.insert(TargetRef::Bone(i));
-            }
-        }
-        for n in nodes {
-            if let Some(i) = self.index.node(n) {
-                out.insert(TargetRef::Node(i));
-            }
-        }
-        out
     }
+    if mask.descendants {
+        let mut queue: Vec<&str> = bones.iter().copied().collect();
+        while let Some(b) = queue.pop() {
+            for child in bone_children.get(b).into_iter().flatten() {
+                if bones.insert(child) {
+                    queue.push(child);
+                }
+            }
+        }
+    }
+    for n in &project.nodes {
+        if n.bone_id.as_deref().is_some_and(|b| bones.contains(b)) {
+            nodes.insert(&n.id);
+        }
+    }
+    bones
+        .into_iter()
+        .filter_map(|b| index.bone(b).map(TargetRef::Bone))
+        .chain(
+            nodes
+                .into_iter()
+                .filter_map(|n| index.node(n).map(TargetRef::Node)),
+        )
+        .collect()
+}
+
+/// Every mask of every tree, in a fixed iterative order.
+pub(crate) fn all_masks(project: &Project) -> Vec<&BlendMask> {
+    let mut out = vec![];
+    for tree in &project.blend_trees {
+        let mut stack = vec![&tree.root];
+        while let Some(node) = stack.pop() {
+            if let BlendNode::Layers { layers } = node {
+                out.extend(layers.iter().filter_map(|l| l.mask.as_ref()));
+            }
+            stack.extend(node.children());
+        }
+    }
+    out
 }
 
 /// Sum of weighted values (weights sum to 1); structured values that cannot

@@ -882,8 +882,18 @@ impl Project {
             .collect()
     }
     pub(crate) fn validate_behaviors(&self) -> Result<(), DocumentError> {
+        if self.behaviors.is_empty() {
+            return Ok(());
+        }
+        // Lookups by map: a hostile file may have many statements and nodes.
         let clips: std::collections::HashMap<&str, &Clip> =
             self.clips.iter().map(|c| (c.id.as_str(), c)).collect();
+        let nodes: std::collections::HashMap<&str, &Node> =
+            self.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+        let bones: std::collections::HashSet<&str> =
+            self.bones.iter().map(|b| b.id.as_str()).collect();
+        let assets: std::collections::HashSet<&str> =
+            self.audio_assets.iter().map(|a| a.id.as_str()).collect();
         let fail = |id: &str, m: String| DocumentError(format!("behavior {id}: {m}"));
         for (id, program) in self.compile_behaviors()? {
             for s in program.statements() {
@@ -914,12 +924,11 @@ impl Project {
                         }
                     }
                     Stmt::Prop(node, property, _) => {
-                        let ok = self.bones.iter().any(|b| &b.id == node)
+                        let ok = bones.contains(node.as_str())
                             && matches!(property, Property::X | Property::Y | Property::Rotation)
-                            || self
-                                .nodes
-                                .iter()
-                                .any(|n| &n.id == node && n.property_value(*property).is_some());
+                            || nodes
+                                .get(node.as_str())
+                                .is_some_and(|n| n.property_value(*property).is_some());
                         if !ok {
                             return Err(fail(
                                 &id,
@@ -928,7 +937,7 @@ impl Project {
                         }
                     }
                     Stmt::Sound(a) => {
-                        if !self.audio_assets.iter().any(|x| &x.id == a) {
+                        if !assets.contains(a.as_str()) {
                             return Err(fail(&id, format!("unknown audio asset {a}")));
                         }
                     }
