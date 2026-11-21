@@ -271,8 +271,9 @@ fn solve_chain(
     let mut q = chain_points(root, parent_angle, segments, fk);
     let reach: f64 = lengths.iter().sum();
     let axis = sub(target, root);
-    // Bend side: the pole's side of root → target, or the authored sign.
-    let mut side = if bend_positive { 1. } else { -1. };
+    // Bend side as the sign of cross(root → target, root → joint): the pole's
+    // side, or the side where the joints turn positively (`bend_positive`).
+    let mut side = if bend_positive { -1. } else { 1. };
     if let Some(pole) = pole {
         let c = cross(axis, sub(pole, root));
         if c != 0. {
