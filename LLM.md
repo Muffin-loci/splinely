@@ -60,7 +60,10 @@ Schema. All canonical document fields are writable as JSON or with `apply`.
 | Lint with fixes; atomic multi-step edits | `check [--strict]`, `batch --steps` |
 | Back-to-front order, visible/locked, originalKind | `layer`, conversion, JSON; locking is editor metadata |
 | Path point/handle insertion/editing | `path-insert`, `path-handle`; M/L/Q/C/Z only |
-| Bone hierarchy/binding/local animation | `bone`, `rig-demo`, JSON/`apply`; no runtime IK field |
+| Bone hierarchy/binding/local animation | `bone`, `rig-demo`, JSON/`apply` |
+| IK chains (n bones, pole, limits, pin) | `bone ik add/pin/pose/list/remove`; `ikConstraints` via JSON/`apply` |
+| Mesh skinning (weighted path points) | `bone skin/weights/weight/paint/unskin`; `node.skin` via JSON/`apply` |
+| Move/scale/rotate/flip/align a whole rigged figure | `arrange … --nodes <every shape of the figure>` moves bones and keys with it |
 | Numeric and colour tracks; linear/step/ease/cubicBezier | `keyframe --value/--by/--color --easing`, JSON/`apply` |
 | Override/weighted clips and blendClip actions | `blend-clip`, JSON/`apply`; independent sampling via context |
 | Parallel state machines, states, guards, overrides, events, every action | `on` for events/actions/states; guards, overrides and other actions via JSON/`apply` |

@@ -116,6 +116,15 @@ never happens automatically.
 | `bone update INPUT --id ID [--parent ID \| --root] [--x N --y N --rotation N --length N] --output PATH` | Update only supplied fields |
 | `bone bind INPUT --node ID --bone ID --output PATH` | Bind without changing the node's authored local transform. The node's transform becomes relative to the bone, so a bone at (x, y) shifts the shape by (x, y); create bones at 0,0 when the shapes should stay where they are |
 | `bone keyframe INPUT --bone ID --clip ID [--property x\|y\|rotation] --time N --value N --output PATH` | Insert/replace a numeric keyframe in an existing clip (default property: rotation) |
+| `bone ik add INPUT --id ID --bone END --target BONE [--chain N] [--pole BONE] [--bend positive\|negative] [--mix 0..1] [--limit BONE:MIN:MAX …] --output PATH` | Add/replace a runtime IK chain: the last N bones up to END bend so END's tip reaches TARGET's root, every frame |
+| `bone ik pin INPUT --bone END [--chain N] [--id ID] [--target-id ID] [--bend …] --output PATH` | Pin END's tip where it is: new unbound target bone at the tip + IK chain; keeps the current bend unless `--bend` |
+| `bone ik pose INPUT --bone END [--chain N] --x X --y Y [--bend …] --output PATH` | Bake an IK pose into the base rotations (no constraint added) |
+| `bone ik list INPUT` / `bone ik remove INPUT --id ID --output PATH` | List chains (bones, target, pole, limits, solved tip) / remove one (its target bone stays) |
+| `bone skin INPUT --node ID --bones A,B,… [--falloff N] --output PATH` | Linear blend skinning: bind a path (rects/circles are converted) to several bones with automatic 1/distance^falloff weights (default 4, ≤4 influences per point) |
+| `bone weights INPUT --node ID` | Points (rest scene position) with their bone weights |
+| `bone weight INPUT --node ID --point I --bone ID --weight W --output PATH` | Set one point's weight; the point's other weights rescale to sum to 1 |
+| `bone paint INPUT --node ID --bone ID --x X --y Y --radius R [--amount ±A] --output PATH` | Weight brush in rest-pose scene coordinates; reports `pointsPainted` |
+| `bone unskin INPUT --node ID --output PATH` | Remove a skin; the path keeps its rest shape |
 | `convert-to-path INPUT --node ID --output PATH` | Convert rect/circle geometry to a path, retaining the original primitive |
 | `convert-back INPUT --node ID --output PATH` | Restore an unmodified converted path to its original primitive |
 | `layer reorder INPUT --node ID --index N --output PATH` | Move a node to a zero-based final index, back to front |
@@ -129,7 +138,7 @@ never happens automatically.
 | `arrange align INPUT --nodes … --edge left\|hcenter\|right\|top\|vcenter\|bottom [--to selection\|document] --output PATH` | Align to the common bounds (one node: to the document) |
 | `arrange distribute INPUT --nodes … --axis horizontal\|vertical --output PATH` | Equal gaps between ≥3 shapes; outermost shapes stay |
 | `arrange flip INPUT --nodes … --axis horizontal\|vertical --output PATH` | Mirror around the common centre (also rotated and bone-bound shapes) |
-| `arrange move INPUT --nodes … [--dx N] [--dy N] --output PATH` | Move by a scene offset; bone-bound shapes move visually by the same amount |
+| `arrange move INPUT --nodes … [--dx N] [--dy N] --output PATH` | Move by a scene offset; bone-bound shapes move visually by the same amount. When `--nodes` contains every shape bound to a bone tree, the rig itself moves (root bones and their x/y keys) |
 | `arrange scale INPUT --nodes … --sx N [--sy N] [--anchor-x X --anchor-y Y] --output PATH` | Scale around a point (default: centre). Non-uniform only for shapes rotated by multiples of 90° |
 | `arrange rotate INPUT --nodes … --degrees N [--pivot-x X --pivot-y Y] --output PATH` | Rotate clockwise around a point (default: centre) |
 | `arrange boolean INPUT --nodes A,B,… --op union\|difference\|intersection\|exclusion --output PATH` | Replace ≥2 shapes with one path that keeps curves; returns its `id`. Difference = bottom-most minus the others |
@@ -378,7 +387,44 @@ invalid lengths and dangling bindings fail validation before any write.
 Keyframes target bone IDs via track `nodeId`; only numeric `x`, `y`, `rotation`
 are supported. Times must lie within the existing clip duration. Insertion sorts
 by time; replacing an existing time uses linear easing. CLI numeric bone
-arguments reject nonfinite or lossy integer values.
+arguments reject nonfinite or lossy integer values. `evaluate` also prints the
+solved world `bones` (FK and IK) of rigs.
+
+**Whole rigs in arrange commands.** A selection *carries* a bone tree when it
+contains every shape bound (rigidly or by a skin) to that tree. `arrange
+move/align/distribute/scale/rotate/flip` then transform the rig, not the
+shapes: root bones (and every keyframe, state override and `setProperty` value
+of their channels) move, rotate or mirror; uniform scaling also scales child
+offsets and lengths; mirroring negates child offsets/rotations, flips IK bend
+directions and joint limits. Bound shapes keep their bone-local transforms, so
+the figure is transformed once and stays consistent at every time. IK targets
+and poles of carried chains travel along; trees whose roots start at the same
+point or that share a group count as one figure for align/distribute. Rigs scale
+only uniformly; a root with x/y keys cannot be rotated (except whole turns).
+Partial selections keep the per-shape behaviour (their binding offset changes).
+
+**IK chains** (`project.ikConstraints`) are solved every frame after FK, in
+document order: the last `chain` bones up to `bone` turn so that bone's tip
+reaches the root of `target` (a normal bone – key, override or `set()` it).
+Without `pole` the joints bend positively (clockwise, y down) or negatively
+(`bendPositive`), with a pole toward it. Two-segment chains are exact, longer
+chains use 64 FABRIK passes; joint `limits` (local degrees) clamp and refine
+with CCD; `mix` blends from FK. Unreachable targets stretch the chain toward them.
+
+**Skins** (`node.skin`) deform a path's points (anchors and handles) with
+several bones: `p' = Σ w·Pose·Bind⁻¹·p` in scene space after the node's own
+transform, weights normalized per point. Skinned path data is canonical
+absolute `M L Q C Z` (point i = i-th coordinate pair); `bone skin` converts.
+After editing the path, run `bone skin` again (the weight count must match).
+
+```sh
+splinely-cli bone ik pin rig.sply --bone left-shin --chain 2 --output rig.sply
+splinely-cli bone keyframe rig.sply --bone left-shin-pin-target --clip wave \
+  --property x --time 1 --value 300 --output rig.sply
+splinely-cli bone skin rig.sply --node torso-shape --bones torso,neck --output rig.sply
+splinely-cli bone paint rig.sply --node torso-shape --bone neck --x 320 --y 160 \
+  --radius 25 --amount 0.3 --output rig.sply
+```
 
 ```sh
 splinely-cli rig-demo --output rig.sply
