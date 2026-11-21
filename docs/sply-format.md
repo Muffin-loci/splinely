@@ -123,6 +123,9 @@ code `quota_exceeded`.
 | embeddedImages / embeddedImageBytes | 32 / 8 MiB (`data:image/` in `rawSvg`) | textBytes / nameBytes | 64 KiB / 4 KiB |
 | customJsBytes / rawSvgBytes | 4 / 16 MiB | nestingDepth | 64 (= `SPLY_MAX_DEPTH`) |
 | evaluationWorkPerFrame | 2 000 000 track samples | followers | 10 000 |
+| ikConstraints / ikChain | 256 / 32 bones | skinBones / skinWeights | 32 per path / 4 000 000 in all skins |
+| mattes / matteMembers / matteDepth | 4 096 / 4 096 / 16 | filterPrimitives / dashes | 16 / 64 |
+| imageAssets / imageAssetBytes / imageBytes | 64 / 8 / 32 MiB decoded | imageEdge / imagePixels | 8 192 px / 16 Mi px |
 
 `evaluationWorkPerFrame` is the static worst case (every clip track plus every
 blend-tree leaf's tracks); the browser runtime also counts tree samples per

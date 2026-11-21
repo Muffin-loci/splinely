@@ -1,0 +1,779 @@
+{
+  "expected": [
+    {
+      "bones": [
+        [
+          "hip",
+          200.0,
+          150.0,
+          60.1776385945567
+        ],
+        [
+          "knee",
+          234.81188163609713,
+          210.72999997492477,
+          57.5659021756577
+        ],
+        [
+          "foot",
+          272.35492394975506,
+          269.8106226344304,
+          173.82445079650682
+        ],
+        [
+          "goal",
+          247.5,
+          272.5,
+          0.0
+        ]
+      ],
+      "d": "M195.003 149.832 L204.997 150.168 L202.889 291.143 L192.673 291.014 Z",
+      "reach": 0.25,
+      "time": 0.0
+    },
+    {
+      "bones": [
+        [
+          "hip",
+          200.0,
+          150.0,
+          80.80132644093317
+        ],
+        [
+          "knee",
+          211.1900834284845,
+          219.09979763258036,
+          75.20684918502036
+        ],
+        [
+          "foot",
+          229.06319611534565,
+          286.7795718851794,
+          195.73466692288252
+        ],
+        [
+          "goal",
+          205.0,
+          280.0,
+          0.0
+        ]
+      ],
+      "d": "M195.382 148.083 L204.618 151.917 L155.429 285.164 L145.6 281.591 Z",
+      "reach": 0.0,
+      "time": 0.5
+    },
+    {
+      "bones": [
+        [
+          "hip",
+          200.0,
+          150.0,
+          47.57264621138711
+        ],
+        [
+          "knee",
+          247.2258401582057,
+          201.66933347113746,
+          47.57264621138711
+        ],
+        [
+          "foot",
+          294.4516803164114,
+          253.33866694227493,
+          159.7294627682087
+        ],
+        [
+          "goal",
+          271.0,
+          262.0,
+          0.0
+        ]
+      ],
+      "d": "M195.087 150.927 L204.913 149.073 L230.87 286.646 L221.043 288.5 Z",
+      "reach": 0.6,
+      "time": 0.5
+    },
+    {
+      "bones": [
+        [
+          "hip",
+          200.0,
+          150.0,
+          34.79843563002754
+        ],
+        [
+          "knee",
+          257.48153538766087,
+          189.94838031106002,
+          34.79843563002754
+        ],
+        [
+          "foot",
+          314.96307077532174,
+          229.89676062212004,
+          53.271260948614525
+        ],
+        [
+          "goal",
+          330.0,
+          250.0,
+          0.0
+        ]
+      ],
+      "d": "M195.413 151.99 L204.587 148.01 L260.319 276.438 L251.146 280.419 Z",
+      "reach": 1.0,
+      "time": 1.0
+    }
+  ],
+  "older": {
+    "audioAssets": [],
+    "audioCues": [],
+    "blendTrees": [
+      {
+        "autoplay": true,
+        "id": "reach",
+        "root": {
+          "children": [
+            {
+              "node": {
+                "clipId": "near",
+                "type": "clip"
+              },
+              "position": 0.0
+            },
+            {
+              "node": {
+                "clipId": "far",
+                "type": "clip"
+              },
+              "position": 1.0
+            }
+          ],
+          "parameter": "reach",
+          "type": "blend1d"
+        }
+      }
+    ],
+    "bones": [
+      {
+        "id": "hip",
+        "length": 70.0,
+        "parentId": null,
+        "rotation": 80.0,
+        "x": 200.0,
+        "y": 150.0
+      },
+      {
+        "id": "knee",
+        "length": 70.0,
+        "parentId": "hip",
+        "rotation": -20.0,
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "id": "foot",
+        "length": 25.0,
+        "parentId": "knee",
+        "rotation": 0.0,
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "id": "goal",
+        "length": 10.0,
+        "parentId": null,
+        "rotation": 0.0,
+        "x": 260.0,
+        "y": 290.0
+      }
+    ],
+    "clips": [
+      {
+        "autoplay": false,
+        "blendMode": "override",
+        "duration": 1.0,
+        "id": "near",
+        "looping": false,
+        "name": "",
+        "tracks": [
+          {
+            "keyframes": [
+              {
+                "easing": {
+                  "type": "linear"
+                },
+                "time": 0.0,
+                "value": {
+                  "type": "number",
+                  "value": 230.0
+                }
+              },
+              {
+                "easing": {
+                  "type": "linear"
+                },
+                "time": 1.0,
+                "value": {
+                  "type": "number",
+                  "value": 180.0
+                }
+              }
+            ],
+            "nodeId": "goal",
+            "property": "x"
+          },
+          {
+            "keyframes": [
+              {
+                "easing": {
+                  "type": "linear"
+                },
+                "time": 0.0,
+                "value": {
+                  "type": "number",
+                  "value": 280.0
+                }
+              }
+            ],
+            "nodeId": "goal",
+            "property": "y"
+          }
+        ],
+        "weight": 1.0
+      },
+      {
+        "autoplay": false,
+        "blendMode": "override",
+        "duration": 1.0,
+        "id": "far",
+        "looping": false,
+        "name": "",
+        "tracks": [
+          {
+            "keyframes": [
+              {
+                "easing": {
+                  "type": "linear"
+                },
+                "time": 0.0,
+                "value": {
+                  "type": "number",
+                  "value": 300.0
+                }
+              },
+              {
+                "easing": {
+                  "type": "linear"
+                },
+                "time": 1.0,
+                "value": {
+                  "type": "number",
+                  "value": 330.0
+                }
+              }
+            ],
+            "nodeId": "goal",
+            "property": "x"
+          },
+          {
+            "keyframes": [
+              {
+                "easing": {
+                  "type": "linear"
+                },
+                "time": 0.0,
+                "value": {
+                  "type": "number",
+                  "value": 250.0
+                }
+              }
+            ],
+            "nodeId": "goal",
+            "property": "y"
+          }
+        ],
+        "weight": 1.0
+      }
+    ],
+    "customJs": "",
+    "followers": [],
+    "groups": [
+      {
+        "effects": {
+          "clip": "frame",
+          "opacity": 0.9
+        },
+        "id": "body",
+        "name": "Body"
+      }
+    ],
+    "guides": [],
+    "height": 400.0,
+    "ikConstraints": [
+      {
+        "bendPositive": true,
+        "bone": "foot",
+        "chain": 3,
+        "id": "leg",
+        "limits": [
+          {
+            "bone": "knee",
+            "max": 0.0,
+            "min": -120.0
+          }
+        ],
+        "target": "goal"
+      }
+    ],
+    "mattes": [
+      {
+        "id": "frame",
+        "kind": "clip",
+        "nodes": [
+          "window"
+        ]
+      }
+    ],
+    "name": "Cross-feature fixture",
+    "nodes": [
+      {
+        "boneId": null,
+        "group": "body",
+        "id": "strip",
+        "kind": {
+          "bounds": [
+            195.0,
+            150.0,
+            10.0,
+            140.0
+          ],
+          "d": "M195 150 L205 150 L205 290 L195 290 Z",
+          "evenodd": false,
+          "type": "path"
+        },
+        "locked": false,
+        "motionPath": null,
+        "name": "",
+        "originalKind": null,
+        "skin": {
+          "bones": [
+            {
+              "bind": [
+                200.0,
+                150.0,
+                58.25722060090064
+              ],
+              "bone": "hip",
+              "weights": [
+                0.999978,
+                0.999984,
+                0.292651,
+                0.352557
+              ]
+            },
+            {
+              "bind": [
+                236.82747287199732,
+                209.52929734057258,
+                58.25722060090064
+              ],
+              "bone": "knee",
+              "weights": [
+                0.000022,
+                0.000016,
+                0.707349,
+                0.647443
+              ]
+            }
+          ]
+        },
+        "style": {
+          "fill": {
+            "a": 1.0,
+            "b": 0.9411764705882353,
+            "g": 0.5490196078431373,
+            "r": 0.3137254901960784
+          },
+          "opacity": 1.0,
+          "stroke": null,
+          "strokeWidth": 1.0
+        },
+        "transform": {
+          "rotation": 0.0,
+          "scaleX": 1.0,
+          "scaleY": 1.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        "visible": true
+      },
+      {
+        "boneId": null,
+        "id": "window",
+        "kind": {
+          "height": 260.0,
+          "rx": 0.0,
+          "type": "rect",
+          "width": 220.0,
+          "x": 100.0,
+          "y": 100.0
+        },
+        "locked": false,
+        "motionPath": null,
+        "name": "",
+        "originalKind": null,
+        "style": {
+          "fill": {
+            "a": 1.0,
+            "b": 0.9411764705882353,
+            "g": 0.5490196078431373,
+            "r": 0.3137254901960784
+          },
+          "opacity": 1.0,
+          "stroke": null,
+          "strokeWidth": 1.0
+        },
+        "transform": {
+          "rotation": 0.0,
+          "scaleX": 1.0,
+          "scaleY": 1.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        "visible": true
+      }
+    ],
+    "rawSvg": "",
+    "schemaVersion": 1,
+    "speechCues": [],
+    "stateMachines": [],
+    "variables": {
+      "reach": 0.25
+    },
+    "width": 400.0
+  },
+  "project": {
+    "audioAssets": [],
+    "audioCues": [],
+    "blendTrees": [
+      {
+        "autoplay": true,
+        "id": "reach",
+        "root": {
+          "children": [
+            {
+              "node": {
+                "clipId": "near",
+                "type": "clip"
+              },
+              "position": 0.0
+            },
+            {
+              "node": {
+                "clipId": "far",
+                "type": "clip"
+              },
+              "position": 1.0
+            }
+          ],
+          "parameter": "reach",
+          "type": "blend1d"
+        }
+      }
+    ],
+    "bones": [
+      {
+        "id": "hip",
+        "length": 70.0,
+        "parentId": null,
+        "rotation": 80.0,
+        "x": 200.0,
+        "y": 150.0
+      },
+      {
+        "id": "knee",
+        "length": 70.0,
+        "parentId": "hip",
+        "rotation": -20.0,
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "id": "foot",
+        "length": 25.0,
+        "parentId": "knee",
+        "rotation": 0.0,
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "id": "goal",
+        "length": 10.0,
+        "parentId": null,
+        "rotation": 0.0,
+        "x": 260.0,
+        "y": 290.0
+      }
+    ],
+    "clips": [
+      {
+        "autoplay": false,
+        "blendMode": "override",
+        "duration": 1.0,
+        "id": "near",
+        "looping": false,
+        "name": "",
+        "tracks": [
+          {
+            "keyframes": [
+              {
+                "easing": {
+                  "type": "linear"
+                },
+                "time": 0.0,
+                "value": {
+                  "type": "number",
+                  "value": 230.0
+                }
+              },
+              {
+                "easing": {
+                  "type": "linear"
+                },
+                "time": 1.0,
+                "value": {
+                  "type": "number",
+                  "value": 180.0
+                }
+              }
+            ],
+            "nodeId": "goal",
+            "property": "x"
+          },
+          {
+            "keyframes": [
+              {
+                "easing": {
+                  "type": "linear"
+                },
+                "time": 0.0,
+                "value": {
+                  "type": "number",
+                  "value": 280.0
+                }
+              }
+            ],
+            "nodeId": "goal",
+            "property": "y"
+          }
+        ],
+        "weight": 1.0
+      },
+      {
+        "autoplay": false,
+        "blendMode": "override",
+        "duration": 1.0,
+        "id": "far",
+        "looping": false,
+        "name": "",
+        "tracks": [
+          {
+            "keyframes": [
+              {
+                "easing": {
+                  "type": "linear"
+                },
+                "time": 0.0,
+                "value": {
+                  "type": "number",
+                  "value": 300.0
+                }
+              },
+              {
+                "easing": {
+                  "type": "linear"
+                },
+                "time": 1.0,
+                "value": {
+                  "type": "number",
+                  "value": 330.0
+                }
+              }
+            ],
+            "nodeId": "goal",
+            "property": "x"
+          },
+          {
+            "keyframes": [
+              {
+                "easing": {
+                  "type": "linear"
+                },
+                "time": 0.0,
+                "value": {
+                  "type": "number",
+                  "value": 250.0
+                }
+              }
+            ],
+            "nodeId": "goal",
+            "property": "y"
+          }
+        ],
+        "weight": 1.0
+      }
+    ],
+    "customJs": "",
+    "groups": [
+      {
+        "effects": {
+          "clip": "frame",
+          "opacity": 0.9
+        },
+        "id": "body",
+        "name": "Body"
+      }
+    ],
+    "height": 400.0,
+    "ikConstraints": [
+      {
+        "bendPositive": true,
+        "bone": "foot",
+        "chain": 3,
+        "id": "leg",
+        "limits": [
+          {
+            "bone": "knee",
+            "max": 0.0,
+            "min": -120.0
+          }
+        ],
+        "target": "goal"
+      }
+    ],
+    "mattes": [
+      {
+        "id": "frame",
+        "kind": "clip",
+        "nodes": [
+          "window"
+        ]
+      }
+    ],
+    "name": "Cross-feature fixture",
+    "nodes": [
+      {
+        "boneId": null,
+        "group": "body",
+        "id": "strip",
+        "kind": {
+          "bounds": [
+            195.0,
+            150.0,
+            10.0,
+            140.0
+          ],
+          "d": "M195 150 L205 150 L205 290 L195 290 Z",
+          "evenodd": false,
+          "type": "path"
+        },
+        "locked": false,
+        "name": "",
+        "originalKind": null,
+        "skin": {
+          "bones": [
+            {
+              "bind": [
+                200.0,
+                150.0,
+                58.25722060090064
+              ],
+              "bone": "hip",
+              "weights": [
+                0.999978,
+                0.999984,
+                0.292651,
+                0.352557
+              ]
+            },
+            {
+              "bind": [
+                236.82747287199732,
+                209.52929734057258,
+                58.25722060090064
+              ],
+              "bone": "knee",
+              "weights": [
+                0.000022,
+                0.000016,
+                0.707349,
+                0.647443
+              ]
+            }
+          ]
+        },
+        "style": {
+          "fill": {
+            "a": 1.0,
+            "b": 0.9411764705882353,
+            "g": 0.5490196078431373,
+            "r": 0.3137254901960784
+          },
+          "opacity": 1.0,
+          "stroke": null,
+          "strokeWidth": 1.0
+        },
+        "transform": {
+          "rotation": 0.0,
+          "scaleX": 1.0,
+          "scaleY": 1.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        "visible": true
+      },
+      {
+        "boneId": null,
+        "id": "window",
+        "kind": {
+          "height": 260.0,
+          "rx": 0.0,
+          "type": "rect",
+          "width": 220.0,
+          "x": 100.0,
+          "y": 100.0
+        },
+        "locked": false,
+        "name": "",
+        "originalKind": null,
+        "style": {
+          "fill": {
+            "a": 1.0,
+            "b": 0.9411764705882353,
+            "g": 0.5490196078431373,
+            "r": 0.3137254901960784
+          },
+          "opacity": 1.0,
+          "stroke": null,
+          "strokeWidth": 1.0
+        },
+        "transform": {
+          "rotation": 0.0,
+          "scaleX": 1.0,
+          "scaleY": 1.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        "visible": true
+      }
+    ],
+    "rawSvg": "",
+    "schemaVersion": 1,
+    "stateMachines": [],
+    "variables": {
+      "reach": 0.25
+    },
+    "width": 400.0
+  }
+}

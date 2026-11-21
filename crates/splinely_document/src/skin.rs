@@ -14,7 +14,7 @@ use crate::*;
 use std::collections::HashMap;
 
 /// Most bones one skinned node may use.
-pub const SKIN_MAX_BONES: usize = 32;
+pub const SKIN_MAX_BONES: usize = crate::LIMITS.skin_bones;
 /// Influences kept per point by automatic weights.
 pub const SKIN_AUTO_INFLUENCES: usize = 4;
 /// Default exponent of the inverse-distance falloff of automatic weights.

@@ -960,7 +960,7 @@
     return {...project,nodes,bones,clips,machines,assets,followers,blendSpaces,ikConstraints,blendTrees,behaviors};
   }
   // ---- Resource quotas (mirror crates/splinely_document/src/limits.rs; a Rust test compares the numbers) ----
-  const LIMITS={nodes:100000,bones:100000,groups:100000,clips:10000,tracks:200000,keyframesPerTrack:100000,keyframes:1000000,stateMachines:1000,states:10000,transitions:50000,variables:10000,blendSpaces:1000,blendTrees:1000,blendTreeNodes:1024,blendTreeDepth:32,blendTreeMasks:1024,behaviors:256,behaviorSourceBytes:65536,followers:10000,audioAssets:256,audioCues:10000,audioAssetBytes:33554432,audioBytes:50331648,textBytes:65536,customJsBytes:4194304,rawSvgBytes:16777216,evaluationWorkPerFrame:2000000};
+  const LIMITS={nodes:100000,bones:100000,groups:100000,clips:10000,tracks:200000,keyframesPerTrack:100000,keyframes:1000000,stateMachines:1000,states:10000,transitions:50000,variables:10000,blendSpaces:1000,blendTrees:1000,blendTreeNodes:1024,blendTreeDepth:32,blendTreeMasks:1024,behaviors:256,behaviorSourceBytes:65536,followers:10000,audioAssets:256,audioCues:10000,audioAssetBytes:33554432,audioBytes:50331648,textBytes:65536,customJsBytes:4194304,rawSvgBytes:16777216,evaluationWorkPerFrame:2000000,ikConstraints:256,ikChain:32,skinBones:32,skinWeights:4000000};
   const quotaError=(key,actual,where)=>new Error('resource quota exceeded: '+key+' '+actual+' > '+LIMITS[key]+' ('+where+')');
   const quota=(key,actual,where)=>{if(actual>LIMITS[key])throw quotaError(key,actual,where);};
   const utf8Length=s=>{let n=0;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);if(c<0x80)n++;else if(c<0x800)n+=2;else if(c>=0xd800 && c<0xdc00){n+=4;i++;}else n+=3;}return n;};
@@ -984,6 +984,10 @@
     let audio=0;for(const a of arr(project.audioAssets)){const d=a && (a.dataBase64 || a.data);if(typeof d==='string'){quota('audioAssetBytes',d.length,'audio asset '+a.id);audio+=d.length;}}
     quota('audioBytes',audio,'all audio assets');
     for(const b of arr(project.behaviors))if(b && typeof b.source==='string')quota('behaviorSourceBytes',utf8Length(b.source),'behavior '+b.id);
+    quota('ikConstraints',arr(project.ikConstraints).length,'project.ikConstraints');
+    for(const ik of arr(project.ikConstraints))if(ik)quota('ikChain',Math.max(Number(ik.chain) || 0,arr(ik.limits).length),'IK constraint '+ik.id);
+    let weights=0;for(const n of arr(project.nodes))if(n && n.skin){const sb=arr(n.skin.bones);quota('skinBones',sb.length,'node '+n.id+' skin');for(const b of sb)weights+=arr(b && b.weights).length;if(weights>LIMITS.skinWeights)break;}
+    quota('skinWeights',weights,'all skins');
     return tracks;
   }
   // ---- Blend trees (mirror crates/splinely_document/src/blend_tree.rs) ----

@@ -6,23 +6,24 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::sync::{Mutex, OnceLock};
 
-/// Format limits for effects and images (hostile-file hardening).
+/// Format limits for effects and images (hostile-file hardening); the numbers
+/// live in the central quota table `crate::LIMITS`.
 pub mod effect_limits {
-    pub const MATTES: usize = 4096;
-    pub const MATTE_MEMBERS: usize = 4096;
+    pub const MATTES: usize = crate::LIMITS.mattes;
+    pub const MATTE_MEMBERS: usize = crate::LIMITS.matte_members;
     /// Longest chain matte → (matte clip / member effects) → matte.
-    pub const MATTE_DEPTH: usize = 16;
-    pub const FILTER_PRIMITIVES: usize = 16;
+    pub const MATTE_DEPTH: usize = crate::LIMITS.matte_depth;
+    pub const FILTER_PRIMITIVES: usize = crate::LIMITS.filter_primitives;
     pub const MERGE_INPUTS: usize = 16;
     pub const STD_DEVIATION: f64 = 1000.;
-    pub const DASHES: usize = 64;
-    pub const IMAGE_ASSETS: usize = 64;
+    pub const DASHES: usize = crate::LIMITS.dashes;
+    pub const IMAGE_ASSETS: usize = crate::LIMITS.image_assets;
     /// Encoded bytes of one image asset and of all image assets.
-    pub const IMAGE_BYTES: usize = 8 * 1024 * 1024;
-    pub const IMAGE_TOTAL_BYTES: usize = 32 * 1024 * 1024;
+    pub const IMAGE_BYTES: usize = crate::LIMITS.image_asset_bytes;
+    pub const IMAGE_TOTAL_BYTES: usize = crate::LIMITS.image_bytes;
     /// Pixel edge and pixel count (decoded RGBA stays below 64 MiB).
-    pub const IMAGE_EDGE: u32 = 8192;
-    pub const IMAGE_PIXELS: u64 = 16 * 1024 * 1024;
+    pub const IMAGE_EDGE: u32 = crate::LIMITS.image_edge as u32;
+    pub const IMAGE_PIXELS: u64 = crate::LIMITS.image_pixels as u64;
 }
 use effect_limits as lim;
 
