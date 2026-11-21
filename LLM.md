@@ -50,11 +50,12 @@ Schema. All canonical document fields are writable as JSON or with `apply`.
 | Feature | Authoring route |
 | --- | --- |
 | Canvas/name/schema version | `new`, JSON, `apply` |
-| Rect/circle/text/path and local geometry | `node add/update/delete/duplicate/list`, JSON/`apply`, restricted `import-svg` |
+| Rect/circle/text/path/image and local geometry | `node add/update/delete/duplicate/list`, JSON/`apply`, `import-svg` (arbitrary SVG with a loss report; `--allow-local-images` to embed image files next to the SVG) |
+| Clip paths, masks, filters (blur, drop shadow, colour matrix, blend, composite, merge), stroke dashes/caps/joins, embedded PNG/JPEG/WebP images | `import-svg`, JSON/`apply` (`mattes`, `effects`, `strokeStyle`, `imageAssets`; see docs/sply-format.md#effects-and-images); matte members are normal nodes, so clips can animate |
 | Transforms, RGBA fill/stroke, opacity/stroke width, linear/radial gradients | `node update` (colours as hex, CSS name or rgb(); `--gradient`), JSON/`apply` |
 | Align, distribute, flip, move, scale, rotate, group, stacking order, boolean union/difference/intersection/exclusion | `arrange …` (authored pose, same logic as the editor) |
 | Polygon, star, line | `node add --kind polygon\|star\|line` (stored as paths) |
-| Gradient and path-data (morph) animation | `keyframe --property gradient --gradient …`, `arrange morph`, `keyframe --property d --path …` |
+| Gradient and path-data (morph) animation | `keyframe --property gradient --gradient …`, `arrange morph --target b[,c…]` (also between shapes with different holes, e.g. O → B → I), `keyframe --property d --path …` |
 | Clips: duration, autoplay, loop, easing | `clip list/add/update/delete`, `keyframe --autoplay --loop --easing` |
 | Interactions (click/hover/keys → play, stop, set, switch state) | `on --event … --target … --play/--stop/--set/--to` |
 | Lint with fixes; atomic multi-step edits | `check [--strict]`, `batch --steps` |

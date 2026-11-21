@@ -143,7 +143,9 @@ impl Project {
                 )
                 .chain(self.groups.iter().map(|g| g.id.as_str()))
                 .chain(self.followers.iter().map(|f| f.id.as_str()))
-                .chain(self.ik_constraints.iter().map(|f| f.id.as_str())),
+                .chain(self.ik_constraints.iter().map(|f| f.id.as_str()))
+                .chain(self.mattes.iter().map(|m| m.id.as_str()))
+                .chain(self.image_assets.iter().map(|a| a.id.as_str())),
             "project",
         )?;
         let index = Index::new(self);
@@ -249,8 +251,20 @@ impl Project {
                     finite(&[*x, *y], &n.id)?;
                     nonnegative(*font_size, &n.id)?;
                 }
+                NodeKind::Image {
+                    x,
+                    y,
+                    width,
+                    height,
+                    ..
+                } => {
+                    finite(&[*x, *y], &n.id)?;
+                    nonnegative(*width, &n.id)?;
+                    nonnegative(*height, &n.id)?;
+                }
             }
         }
+        self.validate_effects()?;
         require(self.guides.len() <= 1000, "at most 1000 guides")?;
         for g in &self.guides {
             finite(&[g.position], "guide")?;
@@ -673,7 +687,9 @@ fn check_property(target: Target, p: Property, v: &AnimValue) -> Result {
     }
     require(
         match p {
-            Property::Width | Property::Height => matches!(n.kind, NodeKind::Rect { .. }),
+            Property::Width | Property::Height => {
+                matches!(n.kind, NodeKind::Rect { .. } | NodeKind::Image { .. })
+            }
             Property::Radius => matches!(n.kind, NodeKind::Circle { .. }),
             Property::FontSize => matches!(n.kind, NodeKind::Text { .. }),
             _ => true,

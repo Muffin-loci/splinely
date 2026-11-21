@@ -649,3 +649,51 @@ fn render_writes_animated_gifs() {
         "export_error",
     );
 }
+
+#[test]
+fn morph_chain_between_letters_with_different_holes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("letters.sply");
+    let path = path.to_str().unwrap();
+    success(&["new", "--output", path]);
+    for (id, d) in [
+        ("o", "M0 0 H100 V140 H0 Z M35 30 V110 H65 V30 Z"),
+        (
+            "b",
+            "M0 0 H100 V140 H0 Z M30 20 V60 H70 V20 Z M30 80 V120 H70 V80 Z",
+        ),
+        ("i", "M40 0 H60 V140 H40 Z"),
+    ] {
+        success(&[
+            "node", "add", path, "--kind", "path", "--id", id, "--d", d, "--output", path,
+        ]);
+    }
+    let morph = success(&[
+        "arrange",
+        "morph",
+        path,
+        "--source",
+        "o",
+        "--target",
+        "b,i",
+        "--duration",
+        "1",
+        "--output",
+        path,
+    ]);
+    assert!(morph["clip"].is_string());
+    let p = splinely_document::Project::load_file(std::path::Path::new(path)).unwrap();
+    let track = &p.clips[0].tracks[0];
+    assert_eq!(track.keyframes.len(), 3);
+    assert_eq!(p.clips[0].duration, 2.);
+    let at_b = success(&["evaluate", path, "--time", "1"]);
+    let node = at_b["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["id"] == "o")
+        .unwrap()
+        .clone();
+    // Three subpaths: the outline and both holes of the B.
+    assert_eq!(node["kind"]["d"].as_str().unwrap().matches('M').count(), 3);
+}

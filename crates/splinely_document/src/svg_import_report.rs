@@ -29,11 +29,15 @@ pub mod limits {
     pub const TEXT_SEGMENTS: usize = 256;
     /// `<image>` elements, decoded bytes of one image, and of all images together.
     pub const IMAGES: usize = 32;
-    pub const IMAGE_BYTES: usize = 3 * 1024 * 1024;
-    pub const IMAGES_TOTAL_BYTES: usize = 8 * 1024 * 1024;
-    /// Largest pixel edge / pixel count accepted for a validated raster image.
-    pub const IMAGE_EDGE: u32 = 16_384;
-    pub const IMAGE_PIXELS: u64 = 100_000_000;
+    pub const IMAGE_BYTES: usize = 8 * 1024 * 1024;
+    pub const IMAGES_TOTAL_BYTES: usize = 24 * 1024 * 1024;
+    /// Largest pixel edge / pixel count accepted for a raster image (decoded RGBA < 64 MiB).
+    pub const IMAGE_EDGE: u32 = 8192;
+    pub const IMAGE_PIXELS: u64 = 16 * 1024 * 1024;
+    /// Pattern fills rasterized into images: longest edge in pixels.
+    pub const PATTERN_PIXELS: u32 = 1024;
+    /// Filter primitives / clip or mask members kept per import.
+    pub const MATTES: usize = 2048;
     /// Nested SVG images: size, count and nesting depth (nested images of a nested image are dropped).
     pub const NESTED_SVG_BYTES: usize = 512 * 1024;
     pub const NESTED_SVGS: usize = 8;

@@ -1475,6 +1475,7 @@ impl Editor {
                 document_rect,
                 self.project.width,
                 self.project.height,
+                &self.project,
                 &scene,
             ) {
                 self.status = trf("Vorschaufehler: {error}", std::slice::from_ref(&error));
@@ -2059,7 +2060,7 @@ fn hit(n: &SceneNode, p: Vec2) -> bool {
             )
             .unwrap_or(true)
         }
-        Shape::Rect { width, height, .. } => {
+        Shape::Rect { width, height, .. } | Shape::Image { width, height, .. } => {
             p.x >= 0. && p.y >= 0. && p.x <= *width && p.y <= *height
         }
         Shape::Text { text, size } => {
@@ -2199,7 +2200,7 @@ fn draw(painter: &egui::Painter, origin: Pos2, zoom: f32, n: &SceneNode, selecte
             Vec2::new(b[0] + b[2], b[1] + b[3]),
             Vec2::new(b[0], b[1] + b[3]),
         ],
-        Shape::Rect { width, height, .. } => vec![
+        Shape::Rect { width, height, .. } | Shape::Image { width, height, .. } => vec![
             Vec2::ZERO,
             Vec2::new(*width, 0.),
             Vec2::new(*width, *height),

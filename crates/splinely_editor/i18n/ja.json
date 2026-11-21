@@ -909,5 +909,8 @@
  "Verformt einen Pfad mit mehreren Knochen; jeder Punkt hat Gewichte. Rechtecke und Kreise werden zu Pfaden.": "複数のボーンでパスを変形します。各ポイントにウェイトがあります。矩形と円はパスになります。",
  "kein Pol": "ポールなし",
  "{}: {} von {} Punkten überwiegend": "{}: {} / {} ポイントで優勢",
- "📌 Spitze anheften": "📌 先端を固定"
+ "📌 Spitze anheften": "📌 先端を固定",
+ "Bild": "画像",
+ "Lokale Bilder erlauben und neu importieren": "ローカル画像を許可して再インポート",
+ "Die SVG-Datei verweist auf Bilddateien. Mit Zustimmung werden nur Dateien aus ihrem eigenen Ordner gelesen, geprüft und ins Projekt eingebettet; nichts wird aus dem Netz geladen.": "SVG ファイルは画像ファイルを参照しています。同意すると、そのファイル自身のフォルダー内のファイルだけが読み込まれ、検証されてプロジェクトに埋め込まれます。ネットワークからは何も読み込みません。"
 }

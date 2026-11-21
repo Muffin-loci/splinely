@@ -1,12 +1,14 @@
-//! `data:` URI images of an SVG import. No network, no file access, no decoder:
-//! raster images are only validated structurally (signature, dimensions, chunk/marker
-//! layout, checksums where the format has them), nested SVG images are returned as text.
+//! `data:` URI images of an SVG import (and local files the user allowed). No network:
+//! raster images are validated structurally here (signature, dimensions, chunk/marker
+//! layout, checksums where the format has them) and fully decoded by
+//! `effects::decode_image` before they become image assets; nested SVG images are text.
 use crate::svg_import_report::limits;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ImageFormat {
     Png,
     Jpeg,
+    Webp,
     Svg,
 }
 
@@ -15,6 +17,7 @@ impl ImageFormat {
         match self {
             Self::Png => "image/png",
             Self::Jpeg => "image/jpeg",
+            Self::Webp => "image/webp",
             Self::Svg => "image/svg+xml",
         }
     }
@@ -98,15 +101,16 @@ pub(crate) fn parse_data_uri(href: &str, budget: &mut usize) -> Result<DataImage
     let format = match mime.as_str() {
         "image/png" => ImageFormat::Png,
         "image/jpeg" | "image/jpg" => ImageFormat::Jpeg,
+        "image/webp" => ImageFormat::Webp,
         "image/svg+xml" => ImageFormat::Svg,
         "" => {
             return Err(ImageError::Unsupported(
-                "data URI without a media type; only image/png, image/jpeg and image/svg+xml are accepted".into(),
+                "data URI without a media type; only image/png, image/jpeg, image/webp and image/svg+xml are accepted".into(),
             ))
         }
         other => {
             return Err(ImageError::Unsupported(format!(
-                "image type {other} unsupported; only image/png, image/jpeg and image/svg+xml are accepted"
+                "image type {other} unsupported; only image/png, image/jpeg, image/webp and image/svg+xml are accepted"
             )))
         }
     };
@@ -135,6 +139,20 @@ pub(crate) fn parse_data_uri(href: &str, budget: &mut usize) -> Result<DataImage
             "raster images must be base64 encoded".into(),
         ));
     };
+    image_from_bytes(format, bytes, budget)
+}
+
+/// Size-check (against `budget`) and structurally validate already decoded bytes.
+pub(crate) fn image_from_bytes(
+    format: ImageFormat,
+    bytes: Vec<u8>,
+    budget: &mut usize,
+) -> Result<DataImage, ImageError> {
+    let max = if format == ImageFormat::Svg {
+        limits::NESTED_SVG_BYTES
+    } else {
+        limits::IMAGE_BYTES
+    };
     if bytes.len() > max {
         return Err(ImageError::TooLarge(format!(
             "image data is {} bytes; the limit is {max}",
@@ -151,6 +169,7 @@ pub(crate) fn parse_data_uri(href: &str, budget: &mut usize) -> Result<DataImage
     let (width, height) = match format {
         ImageFormat::Png => validate_png(&bytes)?,
         ImageFormat::Jpeg => validate_jpeg(&bytes)?,
+        ImageFormat::Webp => validate_webp(&bytes)?,
         ImageFormat::Svg => {
             std::str::from_utf8(&bytes)
                 .map_err(|_| ImageError::Malformed("SVG image is not UTF-8".into()))?;
@@ -163,6 +182,22 @@ pub(crate) fn parse_data_uri(href: &str, budget: &mut usize) -> Result<DataImage
         width,
         height,
     })
+}
+
+/// Format of a local file by its content (never by its name).
+pub(crate) fn sniff(bytes: &[u8]) -> Option<ImageFormat> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        Some(ImageFormat::Png)
+    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some(ImageFormat::Jpeg)
+    } else if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some(ImageFormat::Webp)
+    } else {
+        let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]);
+        let t = head.trim_start_matches('\u{feff}').trim_start();
+        (t.starts_with("<?xml") || t.starts_with("<svg") || t.starts_with("<!--"))
+            .then_some(ImageFormat::Svg)
+    }
 }
 
 fn check_dims(w: u32, h: u32) -> Result<(u32, u32), ImageError> {
@@ -199,7 +234,7 @@ fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
-fn validate_png(b: &[u8]) -> Result<(u32, u32), ImageError> {
+pub(crate) fn validate_png(b: &[u8]) -> Result<(u32, u32), ImageError> {
     const SIG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
     let bad = |m: &str| ImageError::Malformed(format!("invalid PNG: {m}"));
     if b.len() < 8 || b[..8] != SIG {
@@ -259,7 +294,7 @@ fn validate_png(b: &[u8]) -> Result<(u32, u32), ImageError> {
     dims.ok_or_else(|| bad("missing IHDR"))
 }
 
-fn validate_jpeg(b: &[u8]) -> Result<(u32, u32), ImageError> {
+pub(crate) fn validate_jpeg(b: &[u8]) -> Result<(u32, u32), ImageError> {
     let bad = |m: &str| ImageError::Malformed(format!("invalid JPEG: {m}"));
     if b.len() < 4 || b[..3] != [0xff, 0xd8, 0xff] {
         return Err(bad("missing SOI (data does not match image/jpeg)"));
@@ -311,6 +346,50 @@ fn validate_jpeg(b: &[u8]) -> Result<(u32, u32), ImageError> {
         }
         pos += len;
     }
+}
+
+pub(crate) fn validate_webp(b: &[u8]) -> Result<(u32, u32), ImageError> {
+    let bad = |m: &str| ImageError::Malformed(format!("invalid WebP: {m}"));
+    if b.len() < 30 || &b[..4] != b"RIFF" || &b[8..12] != b"WEBP" {
+        return Err(bad(
+            "missing RIFF/WEBP header (data does not match image/webp)",
+        ));
+    }
+    let riff = u32::from_le_bytes(b[4..8].try_into().unwrap()) as usize;
+    if riff + 8 > b.len() || riff < 4 {
+        return Err(bad("RIFF size exceeds data"));
+    }
+    let chunk = &b[12..16];
+    let payload = &b[20..];
+    let u24 = |p: &[u8]| p[0] as u32 | (p[1] as u32) << 8 | (p[2] as u32) << 16;
+    let (w, h) = match chunk {
+        b"VP8 " => {
+            if payload[3..6] != [0x9d, 0x01, 0x2a] {
+                return Err(bad("VP8 start code missing"));
+            }
+            (
+                u16::from_le_bytes([payload[6], payload[7]]) as u32 & 0x3fff,
+                u16::from_le_bytes([payload[8], payload[9]]) as u32 & 0x3fff,
+            )
+        }
+        b"VP8L" => {
+            if payload[0] != 0x2f {
+                return Err(bad("VP8L signature missing"));
+            }
+            let v = u32::from_le_bytes(payload[1..5].try_into().unwrap());
+            ((v & 0x3fff) + 1, ((v >> 14) & 0x3fff) + 1)
+        }
+        b"VP8X" => {
+            if payload[0] & 0x02 != 0 {
+                return Err(ImageError::Unsupported(
+                    "animated WebP images are not supported".into(),
+                ));
+            }
+            (u24(&payload[4..7]) + 1, u24(&payload[7..10]) + 1)
+        }
+        _ => return Err(bad("unknown first chunk")),
+    };
+    check_dims(w, h)
 }
 
 fn percent_decode(s: &str) -> Result<Vec<u8>, ImageError> {

@@ -255,6 +255,8 @@ impl Project {
             .chain(self.followers.iter().map(|n| n.id.as_str()))
             .chain(self.groups.iter().map(|g| g.id.as_str()))
             .chain(self.blend_spaces.iter().map(|s| s.id.as_str()))
+            .chain(self.mattes.iter().map(|m| m.id.as_str()))
+            .chain(self.image_assets.iter().map(|a| a.id.as_str()))
             .collect()
     }
 }

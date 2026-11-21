@@ -477,6 +477,7 @@ pub(crate) fn layers_ui_multi(
                                 splinely_document::NodeKind::Circle { .. } => "○",
                                 splinely_document::NodeKind::Text { .. } => "T",
                                 splinely_document::NodeKind::Path { .. } => "〰",
+                                splinely_document::NodeKind::Image { .. } => "▣",
                             };
                             let name = if node.name.is_empty() {
                                 &node.id

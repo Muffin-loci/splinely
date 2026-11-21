@@ -458,6 +458,7 @@ pub(crate) fn vector_inspector_ui(
                     command = Some(VectorCommand::ConvertToPath);
                 }
             }
+            NodeKind::Image { .. } => {}
         }
     });
     let mut changed = false;

@@ -78,7 +78,7 @@ pub enum Stack {
     Bottom,
 }
 
-fn union(a: Bounds, b: Bounds) -> Bounds {
+pub(crate) fn union(a: Bounds, b: Bounds) -> Bounds {
     let x0 = a[0].min(b[0]);
     let y0 = a[1].min(b[1]);
     let x1 = (a[0] + a[2]).max(b[0] + b[2]);
@@ -98,9 +98,16 @@ fn union_of(all: &HashMap<String, Bounds>, ids: &[String]) -> Result<Bounds, Doc
 }
 
 /// Untransformed local bounds of a shape. Text uses an approximate advance.
-fn local_bounds(kind: &NodeKind) -> Bounds {
+pub(crate) fn local_bounds(kind: &NodeKind) -> Bounds {
     match kind {
         NodeKind::Rect {
+            x,
+            y,
+            width,
+            height,
+            ..
+        }
+        | NodeKind::Image {
             x,
             y,
             width,

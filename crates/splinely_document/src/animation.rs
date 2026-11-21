@@ -367,11 +367,15 @@ impl Node {
             Property::Fill => AnimValue::Color(self.style.fill),
             Property::Stroke => AnimValue::Color(self.style.stroke?),
             Property::Width => match self.kind {
-                NodeKind::Rect { width, .. } => AnimValue::Number(width),
+                NodeKind::Rect { width, .. } | NodeKind::Image { width, .. } => {
+                    AnimValue::Number(width)
+                }
                 _ => return None,
             },
             Property::Height => match self.kind {
-                NodeKind::Rect { height, .. } => AnimValue::Number(height),
+                NodeKind::Rect { height, .. } | NodeKind::Image { height, .. } => {
+                    AnimValue::Number(height)
+                }
                 _ => return None,
             },
             Property::Radius => match self.kind {
@@ -585,11 +589,11 @@ fn get_target(nodes: &[Node], bones: &[Bone], target: TargetRef, property: Prope
             }))
         }
         Property::Width => match node.kind {
-            NodeKind::Rect { width, .. } => width,
+            NodeKind::Rect { width, .. } | NodeKind::Image { width, .. } => width,
             _ => unreachable!(),
         },
         Property::Height => match node.kind {
-            NodeKind::Rect { height, .. } => height,
+            NodeKind::Rect { height, .. } | NodeKind::Image { height, .. } => height,
             _ => unreachable!(),
         },
         Property::Radius => match node.kind {
@@ -675,12 +679,12 @@ pub(crate) fn set_property(n: &mut Node, p: Property, v: AnimValue) {
         (Property::Fill, AnimValue::Color(v)) => n.style.fill = v,
         (Property::Stroke, AnimValue::Color(v)) => n.style.stroke = Some(v),
         (Property::Width, AnimValue::Number(v)) => {
-            if let NodeKind::Rect { width, .. } = &mut n.kind {
+            if let NodeKind::Rect { width, .. } | NodeKind::Image { width, .. } = &mut n.kind {
                 *width = v;
             }
         }
         (Property::Height, AnimValue::Number(v)) => {
-            if let NodeKind::Rect { height, .. } = &mut n.kind {
+            if let NodeKind::Rect { height, .. } | NodeKind::Image { height, .. } = &mut n.kind {
                 *height = v;
             }
         }
@@ -1044,11 +1048,11 @@ mod reference {
                 }))
             }
             Property::Width => match node.kind {
-                NodeKind::Rect { width, .. } => width,
+                NodeKind::Rect { width, .. } | NodeKind::Image { width, .. } => width,
                 _ => unreachable!(),
             },
             Property::Height => match node.kind {
-                NodeKind::Rect { height, .. } => height,
+                NodeKind::Rect { height, .. } | NodeKind::Image { height, .. } => height,
                 _ => unreachable!(),
             },
             Property::Radius => match node.kind {

@@ -909,5 +909,8 @@
  "Verformt einen Pfad mit mehreren Knochen; jeder Punkt hat Gewichte. Rechtecke und Kreise werden zu Pfaden.": "Deforma un trazado con varios huesos; cada punto tiene pesos. Los rectángulos y círculos se convierten en trazados.",
  "kein Pol": "sin polo",
  "{}: {} von {} Punkten überwiegend": "{}: dominante en {} de {} puntos",
- "📌 Spitze anheften": "📌 Fijar punta"
+ "📌 Spitze anheften": "📌 Fijar punta",
+ "Bild": "Imagen",
+ "Lokale Bilder erlauben und neu importieren": "Permitir imágenes locales e importar de nuevo",
+ "Die SVG-Datei verweist auf Bilddateien. Mit Zustimmung werden nur Dateien aus ihrem eigenen Ordner gelesen, geprüft und ins Projekt eingebettet; nichts wird aus dem Netz geladen.": "El archivo SVG hace referencia a archivos de imagen. Con tu consentimiento solo se leen, comprueban e incrustan en el proyecto archivos de su propia carpeta; no se carga nada de la red."
 }

@@ -909,5 +909,8 @@
  "Verformt einen Pfad mit mehreren Knochen; jeder Punkt hat Gewichte. Rechtecke und Kreise werden zu Pfaden.": "Deforms a path with several bones; every point has weights. Rectangles and circles become paths.",
  "kein Pol": "no pole",
  "{}: {} von {} Punkten überwiegend": "{}: dominant on {} of {} points",
- "📌 Spitze anheften": "📌 Pin tip"
+ "📌 Spitze anheften": "📌 Pin tip",
+ "Bild": "Image",
+ "Lokale Bilder erlauben und neu importieren": "Allow local images and import again",
+ "Die SVG-Datei verweist auf Bilddateien. Mit Zustimmung werden nur Dateien aus ihrem eigenen Ordner gelesen, geprüft und ins Projekt eingebettet; nichts wird aus dem Netz geladen.": "The SVG file refers to image files. With your consent only files from its own folder are read, checked and embedded in the project; nothing is loaded from the network."
 }
