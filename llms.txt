@@ -29,12 +29,11 @@ glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+).
 
    Stop and report if the checksum does not match. Ask the user before adding
    the PATH line to their shell profile.
-3. On macOS (`splinely-<tag>-aarch64-macos.tar.gz` / `-x86_64-macos.tar.gz`) or
-   Windows (`splinely-<tag>-x86_64-windows.zip`) packages are configured but have
+3. On Windows (`splinely-<tag>-x86_64-windows.zip`) the package is built but has
    NOT been tested on real hardware: tell the user, then follow
-   docs/INSTALL-BINARIES.md if they agree. On any other OS or architecture there
-   is no prebuilt package: offer to build from source (`cargo build --release`,
-   see README.md).
+   docs/INSTALL-BINARIES.md if they agree. Releases no longer ship macOS packages;
+   on macOS or any other OS or architecture offer to build from source
+   (`cargo build --release`, see README.md).
 
 ## Package contents
 
