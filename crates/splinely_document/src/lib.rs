@@ -56,7 +56,7 @@ pub use browser_host::BrowserExportOptions;
 pub use follow::{blend_values, smooth_toward, StateFade};
 pub use groups::group_rig_bone;
 pub use history::*;
-pub use ik::{IK_ITERATIONS, IK_MAX_CHAIN, IK_MAX_CONSTRAINTS};
+pub use ik::{IK_CCD_ITERATIONS, IK_ITERATIONS, IK_MAX_CHAIN, IK_MAX_CONSTRAINTS};
 pub use skin::{canonical_path, skin_point_count, SKIN_AUTO_INFLUENCES, SKIN_DEFAULT_FALLOFF, SKIN_MAX_BONES};
 pub use model::*;
 pub use morph::morph_paths;

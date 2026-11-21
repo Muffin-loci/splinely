@@ -79,5 +79,12 @@ pub fn run(input: &str, time: f64, context: Option<&str>) -> Result<Value> {
     let nodes = project
         .evaluate_with_context(time, &context)
         .map_err(|e| failure("evaluation_error", e))?;
-    Ok(json!({"ok":true,"time":time,"nodeCount":nodes.len(),"nodes":nodes}))
+    let mut out = json!({"ok":true,"time":time,"nodeCount":nodes.len(),"nodes":nodes});
+    if !project.bones.is_empty() {
+        // Solved world poses (FK and IK) for rigs; omitted for bone-free projects.
+        out["bones"] = json!(project
+            .evaluate_bones(time, &context)
+            .map_err(|e| failure("evaluation_error", e))?);
+    }
+    Ok(out)
 }

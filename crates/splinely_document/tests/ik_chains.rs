@@ -268,7 +268,11 @@ fn rust_and_js_parity_fixture_is_current() {
                 pole: None,
                 bend_positive: false,
                 mix: 1.,
-                limits: vec![JointLimit { bone: "knee".into(), min: -120., max: 0. }],
+                limits: vec![JointLimit {
+                    bone: "knee".into(),
+                    min: -120.,
+                    max: 0.,
+                }],
             },
             IkConstraint {
                 id: "arm".into(),
@@ -283,12 +287,25 @@ fn rust_and_js_parity_fixture_is_current() {
         ],
         ..Default::default()
     };
-    p.skin_node("strip", &["hip".into(), "knee".into()], SKIN_DEFAULT_FALLOFF).unwrap();
+    p.skin_node(
+        "strip",
+        &["hip".into(), "knee".into()],
+        SKIN_DEFAULT_FALLOFF,
+    )
+    .unwrap();
     let cases: Vec<Vec<(&str, Property, f64)>> = vec![
         vec![],
         vec![("goal", Property::X, 150.), ("goal", Property::Y, 260.)],
-        vec![("goal", Property::X, 330.), ("goal", Property::Y, 330.), ("hip", Property::Rotation, 60.)],
-        vec![("hand", Property::X, 300.), ("hand", Property::Y, 100.), ("hint", Property::Y, 300.)],
+        vec![
+            ("goal", Property::X, 330.),
+            ("goal", Property::Y, 330.),
+            ("hip", Property::Rotation, 60.),
+        ],
+        vec![
+            ("hand", Property::X, 300.),
+            ("hand", Property::Y, 100.),
+            ("hint", Property::Y, 300.),
+        ],
         vec![("goal", Property::X, 205.), ("goal", Property::Y, 200.)],
     ];
     let mut expected = vec![];
@@ -304,8 +321,12 @@ fn rust_and_js_parity_fixture_is_current() {
                 .collect(),
             ..Default::default()
         };
-        let (nodes, poses) = p.evaluate_frame(&p.eval_index().unwrap(), 0., &context).unwrap();
-        let NodeKind::Path { d, .. } = &nodes[0].kind else { unreachable!() };
+        let (nodes, poses) = p
+            .evaluate_frame(&p.eval_index().unwrap(), 0., &context)
+            .unwrap();
+        let NodeKind::Path { d, .. } = &nodes[0].kind else {
+            unreachable!()
+        };
         expected.push(serde_json::json!({
             "set": case.iter().map(|(id, property, value)| serde_json::json!([id, serde_json::to_value(property).unwrap(), value])).collect::<Vec<_>>(),
             "bones": poses.iter().map(|b| serde_json::json!([b.id, b.x, b.y, b.rotation])).collect::<Vec<_>>(),
@@ -313,19 +334,62 @@ fn rust_and_js_parity_fixture_is_current() {
         }));
     }
     let fixture = serde_json::json!({ "project": serde_json::from_str::<serde_json::Value>(&p.to_json().unwrap()).unwrap(), "expected": expected });
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../runtime/tests/fixtures/ik-skin.json");
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../runtime/tests/fixtures/ik-skin.json"
+    );
     let text = serde_json::to_string_pretty(&fixture).unwrap() + "\n";
-    if std::env::var_os("SPLINELY_UPDATE_FIXTURES").is_some() || !std::path::Path::new(path).exists() {
+    if std::env::var_os("SPLINELY_UPDATE_FIXTURES").is_some()
+        || !std::path::Path::new(path).exists()
+    {
         std::fs::write(path, &text).unwrap();
     }
-    let stored: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    assert_eq!(stored, fixture, "run with SPLINELY_UPDATE_FIXTURES=1 to refresh {path}");
+    let stored: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(
+        stored, fixture,
+        "run with SPLINELY_UPDATE_FIXTURES=1 to refresh {path}"
+    );
     // The leg reaches its target within limits; the knee limit binds in case 4.
     for (case, e) in cases.iter().zip(&expected) {
         let bones = e["bones"].as_array().unwrap();
         let get = |id: &str| bones.iter().find(|b| b[0] == id).unwrap();
-        let (knee, hip) = (get("knee")[3].as_f64().unwrap(), get("hip")[3].as_f64().unwrap());
+        let (knee, hip) = (
+            get("knee")[3].as_f64().unwrap(),
+            get("hip")[3].as_f64().unwrap(),
+        );
         let local = (knee - hip + 180.).rem_euclid(360.) - 180.;
-        assert!((-120. - 1e-6..=1e-6).contains(&local), "{case:?}: knee {local}");
+        assert!(
+            (-120. - 1e-6..=1e-6).contains(&local),
+            "{case:?}: knee {local}"
+        );
     }
+}
+
+#[test]
+fn baked_poses_and_pins_keep_the_tip_where_asked() {
+    let mut p = arm(3, (0., 0.));
+    p.ik_constraints.clear();
+    let baked = p.pose_ik_chain("c", 3, [180., 60.], true, None).unwrap();
+    assert!(baked.ik_constraints.is_empty());
+    let t = tip(pose(&poses(&baked), "c"));
+    assert!(
+        (t.0 - 180.).abs() < 1e-6 && (t.1 - 60.).abs() < 1e-6,
+        "{t:?}"
+    );
+    // Pinning keeps the current pose (and bend), then holds the tip while
+    // the chain's parent moves.
+    let mut bent = baked.clone();
+    bent.bones.insert(0, bone("body", None, 90., 100., 0., 10.));
+    bent.bones[1].parent_id = Some("body".into());
+    bent.bones[1].x = 0.;
+    let before = poses(&bent);
+    bent.pin_ik("c", 2, "pin", "pin-goal", None).unwrap();
+    for (a, b) in before.iter().zip(poses(&bent)) {
+        assert!((a.rotation - b.rotation).abs() < 1e-6, "{}", a.id);
+    }
+    let held = tip(pose(&poses(&bent), "c"));
+    bent.bones[0].rotation = 5.;
+    let moved = tip(pose(&poses(&bent), "c"));
+    assert!((moved.0 - held.0).abs() < 1e-6 && (moved.1 - held.1).abs() < 1e-6);
 }

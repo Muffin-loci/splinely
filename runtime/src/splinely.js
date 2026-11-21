@@ -555,7 +555,7 @@
   }
   // IK constraints, solved after FK in document order: same steps and constants as
   // crates/splinely_document/src/ik.rs (bend-side reflection, FABRIK, clamped limits, CCD refinement, mix).
-  const IK_ITERATIONS=32, IK_MAX_CHAIN=32, IK_MAX_CONSTRAINTS=256, DEG=180/Math.PI, RAD=Math.PI/180;
+  const IK_ITERATIONS=64, IK_CCD_ITERATIONS=32, IK_MAX_CHAIN=32, IK_MAX_CONSTRAINTS=256, DEG=180/Math.PI, RAD=Math.PI/180;
   const remTurn=v=>{const r=v%360;return r<0?r+360:r;};
   const ikNearest=(v,ref)=>ref+remTurn(v-ref+180)-180;
   const ikClamp=(v,min,max)=>{const w=ikNearest(v,(min+max)/2),c=Math.min(max,Math.max(min,w));return c===w?[v,false]:[c,true];};
@@ -581,6 +581,10 @@
     if(pole){const c=ax*(pole[1]-ry)-ay*(pole[0]-rx);if(c!==0)side=Math.sign(c);}
     if(Math.hypot(ax,ay)>=reach) {
       for(let k=0;k<n;k++)q[k+1]=ikToward(q[k][0],q[k][1],tx,ty,lengths[k]);
+    } else if(n===2) {
+      const l0=lengths[0], l1=lengths[1], d=Math.max(Math.min(Math.max(Math.hypot(ax,ay),Math.abs(l0-l1)),l0+l1),1e-300);
+      const cosine=Math.min(1,Math.max(-1,(l0*l0+d*d-l1*l1)/(2*l0*d))), a=Math.atan2(ay,ax)+side*Math.acos(cosine);
+      q[1]=[rx+l0*Math.cos(a),ry+l0*Math.sin(a)];q[2]=ikToward(q[1][0],q[1][1],tx,ty,l1);
     } else {
       const al=Math.max(Math.hypot(ax,ay),1e-300);
       for(let k=1;k<n;k++) {
@@ -601,7 +605,7 @@
     for(let k=0;k<n;k++){const world=ikAngle(q[k+1][0]-q[k][0],q[k+1][1]-q[k][1])-offsets[k], local=ikNearest(world-previous,fk[k]);rot.push(local);previous+=local;}
     let clamped=false;
     for(let k=0;k<n;k++)if(limits[k]){const r=ikClamp(rot[k],limits[k][0],limits[k][1]);rot[k]=r[0];clamped=clamped||r[1];}
-    if(clamped)for(let it=0;it<IK_ITERATIONS;it++)for(let k=n-1;k>=0;k--) {
+    if(clamped)for(let it=0;it<IK_CCD_ITERATIONS;it++)for(let k=n-1;k>=0;k--) {
       const pts=ikPoints(rx,ry,parentAngle,segs,rot), j=pts[k], tip=pts[n];
       const delta=ikNearest(ikAngle(tx-j[0],ty-j[1])-ikAngle(tip[0]-j[0],tip[1]-j[1]),0);
       let v=rot[k]+delta;if(limits[k])v=ikClamp(v,limits[k][0],limits[k][1])[0];rot[k]=v;
