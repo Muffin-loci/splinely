@@ -63,7 +63,7 @@ impl Project {
             let [x, y, w, h] = crate::arrange::transformed_bounds(node);
             return [x + w / 2., y + h / 2.];
         }
-        crate::bones::solve_bones(&self.bones)
+        crate::ik::solve_posed(&self.bones, &self.ik_constraints)
             .ok()
             .and_then(|poses| poses.into_iter().find(|p| p.id == follower.target))
             .map_or([0., 0.], |p| [p.x, p.y])

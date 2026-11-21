@@ -288,7 +288,8 @@ impl Editor {
             return;
         }
         let mut p = self.project.clone();
-        match p.translate_nodes(&ids, delta.x as f64, delta.y as f64) {
+        let pose = self.arrange_pose();
+        match p.translate_nodes_in(&ids, delta.x as f64, delta.y as f64, &pose) {
             Ok(()) => {
                 self.commit(p);
                 self.kbd.ring = true;

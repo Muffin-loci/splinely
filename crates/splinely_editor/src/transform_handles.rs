@@ -21,6 +21,8 @@ pub(super) struct TransformGesture {
     bounds: Rect,
     start_pointer: Vec2,
     uniform_only: bool,
+    /// Pose the gesture measures in (the frame shown when it started).
+    pose: ArrangePose,
 }
 
 const HANDLES: [(i8, i8); 8] = [
@@ -185,6 +187,7 @@ impl Editor {
                 bounds,
                 start_pointer,
                 uniform_only,
+                pose: self.arrange_pose(),
             });
             return true;
         }
@@ -193,17 +196,19 @@ impl Editor {
 
     /// Scene bounds of the editable selection and whether only uniform scaling
     /// is possible (some shape is rotated by a non-multiple of 90°).
-    fn handle_bounds(&self, scene: &[SceneNode]) -> Option<(Rect, bool)> {
+    pub(super) fn handle_bounds(&self, scene: &[SceneNode]) -> Option<(Rect, bool)> {
         let ids = self.editable_selection();
         let nodes: Vec<&SceneNode> = scene.iter().filter(|n| ids.contains(&n.id)).collect();
         let bounds = nodes
             .iter()
             .map(|n| selection::scene_rect(n))
             .reduce(|a, b| a.union(b))?;
-        let uniform_only = nodes.iter().any(|n| {
-            let q = n.rotation.rem_euclid(90.);
-            q > 1e-3 && 90. - q > 1e-3
-        });
+        // Whole rigs (bones carried by the selection) scale only uniformly.
+        let uniform_only = self.project.selection_carries_rig(&ids)
+            || nodes.iter().any(|n| {
+                let q = n.rotation.rem_euclid(90.);
+                q > 1e-3 && 90. - q > 1e-3
+            });
         Some((bounds, uniform_only))
     }
 
@@ -256,11 +261,12 @@ impl Editor {
                 );
                 self.status = tr("Skalieren · Umschalt: proportional · Alt: von der Mitte").into();
                 self.pointer_hint = Some(format!("{:.0} % × {:.0} %", sx * 100., sy * 100.));
-                next.scale_nodes(
+                next.scale_nodes_in(
                     &gesture.ids,
                     sx as f64,
                     sy as f64,
                     (anchor.x as f64, anchor.y as f64),
+                    &gesture.pose,
                 )
             }
             HandleKind::Rotate => {
@@ -273,7 +279,12 @@ impl Editor {
                 }
                 self.status = tr("Drehen · Umschalt: 15°-Schritte").into();
                 self.pointer_hint = Some(trf("{degrees:.1}°", &[format!("{degrees:.1}")]));
-                next.rotate_nodes(&gesture.ids, degrees, (c.x as f64, c.y as f64))
+                next.rotate_nodes_in(
+                    &gesture.ids,
+                    degrees,
+                    (c.x as f64, c.y as f64),
+                    &gesture.pose,
+                )
             }
         };
         match result {
@@ -349,6 +360,7 @@ mod tests {
             bounds,
             start_pointer: bounds.max.to_vec2(),
             uniform_only: false,
+            pose: ArrangePose::default(),
         });
         let before = editor.project.clone();
         let target = bounds.min.to_vec2() + (bounds.max - bounds.min) * 2.;
