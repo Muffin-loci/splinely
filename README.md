@@ -19,6 +19,7 @@ The editor speaks **English, German, Spanish, French, Japanese and Simplified Ch
 
 ## New authoring and preview features
 
+- **New in 0.6.0** ([CHANGELOG](CHANGELOG.md)): n-bone IK chains, mesh skinning, rig-aware figure moves, SVG masks/filters/images import, topology-changing morphs, blend trees, behavior scripts, migrations and one resource quota table.
 - [State graph](docs/state-graph.md): drag connections (including self-transitions), deterministic auto layout, structured guards/actions; Apply validates the staged draft.
 - [Additive clips and 2D blend spaces](docs/blend-spaces.md): numeric/RGBA deltas from the document rest pose; two numeric parameters drive inverse-distance weights, not triangulation. Spaces do not activate clips or synchronize clocks.
 - [Isolated browser preview](docs/isolated-preview.md): export a snapshot, then explicitly consent in an external browser. Scripts run in an opaque-origin sandbox, with no native plugin execution. This is neither a complete network firewall (including WebRTC) nor CPU/memory resource isolation.
