@@ -160,3 +160,29 @@ sibling file. See [CLI.md](../CLI.md) for all commands and export limits.
 holds the base64 of the whole binary file. Without `data-encoding` the content is
 legacy JSON text. The JS runtime reads both. Use `--embed json` when the SVG must
 stay greppable or a consumer predates binary embedding.
+
+## Effects and images
+
+Optional, omitted when empty (older files load unchanged; older Splinely versions reject files that use them
+as `unknown_field`):
+
+| Field | Content |
+|---|---|
+| `mattes[]` | `{id, kind: "clip" \| "luminance" \| "alpha", nodes: [nodeId…], region?: [x,y,w,h], clip?: matteId}`. Member nodes are ordinary, animatable nodes drawn **only** inside the matte (SVG `<clipPath>`/`<mask>`), in scene coordinates. A node belongs to at most one matte; clip members are shapes/text without effects; `region` (masks only) defaults to the canvas grown by its size on every side. |
+| `nodes[].effects`, `groups[].effects` | `{clip?, mask?, filter?: [primitive…], filterRegion?: [x,y,w,h], opacity?, blend?}` — applied in SVG order filter → clip → mask → opacity → `mix-blend-mode`. `opacity` is for groups (whole-group layer opacity); nodes keep `style.opacity`. Groups with effects change rendering; plain groups still do not. |
+| filter primitive | `{type, in?, result?, srgb?, …}` with `type` `gaussianBlur {stdDevX, stdDevY}`, `offset {dx, dy}`, `dropShadow {dx, dy, stdDevX, stdDevY, color}`, `flood {color}`, `colorMatrix {values[20]}`, `saturate {value}`, `hueRotate {degrees}`, `luminanceToAlpha`, `opacity {value}`, `blend {in2, mode}`, `composite {in2, operator, k?}`, `merge {inputs}`. `in`/`in2` name `SourceGraphic`, `SourceAlpha` or an earlier `result`; empty = previous result. |
+| `nodes[].strokeStyle` | `{lineCap: butt\|round\|square, lineJoin: miter\|round\|bevel, miterLimit?, dashArray?, dashOffset?}` |
+| `imageAssets[]` | `{id, name, mimeType: image/png\|image/jpeg\|image/webp, width, height, dataBase64}` — stored as raw bytes in binary `.sply` (like audio). |
+| node kind `image` | `{type: "image", x, y, width, height, assetId}`: the picture stretched into the box; `width`/`height` are animatable. |
+
+Validation (hostile-file hardening): ≤ 4096 mattes, ≤ 4096 members each, matte references acyclic and at most 16 deep;
+≤ 16 filter primitives, blur ≤ 1000, colour channels 0..1, result names ID-like (XML-safe); ≤ 64 dashes; ≤ 64 image assets,
+≤ 8 MiB each and ≤ 32 MiB together, ≤ 8192 px per edge and ≤ 16 Mpx, canonical base64, MIME from the list, declared size equal to
+the picture. Every asset is checked structurally **and fully decoded** once per process (cached by content hash), so a file whose
+image does not decode is refused on load.
+
+Exports write mattes as `<clipPath>`/`<mask>` in a leading `<defs>`, node effects as a wrapper
+`<g data-splinely-effects>`, group effects on the group's `<g>`, images as `<image href="data:…;base64,…">` (each node embeds its
+asset). The browser runtime animates matte members like any node (their elements keep their ids), the inline mount keeps exactly
+these elements/attributes, PNG/GIF export and the editor's native preview draw them through resvg, and the native runtime returns
+evaluated nodes with their effects plus `RenderSvg` (`Runtime::frame_svg`) for hosts that draw with an SVG renderer.

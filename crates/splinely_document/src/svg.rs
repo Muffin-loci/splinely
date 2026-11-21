@@ -1,6 +1,6 @@
 use crate::accessibility::export_id_in;
 use crate::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 /// How the project is embedded in `<metadata id="splinely-project">` of an exported SVG.
@@ -216,10 +216,32 @@ impl Project {
         } else {
             self.evaluate(time)?
         };
+        self.svg_markup(nodes, runtime, options)
+    }
+    /// Static SVG of already evaluated `nodes` (e.g. a native runtime frame): the same
+    /// drawing as an export, with clip paths, masks, filters and images, but without
+    /// project metadata or scripts. The nodes must come from this project's evaluation.
+    pub fn frame_svg(&self, nodes: Vec<Node>) -> Result<String, DocumentError> {
+        let mut svg = self.svg_markup(nodes, false, &SvgOptions::default())?;
+        svg.push_str("</svg>\n");
+        Ok(svg)
+    }
+    fn svg_markup(
+        &self,
+        nodes: Vec<Node>,
+        runtime: bool,
+        options: &SvgOptions,
+    ) -> Result<String, DocumentError> {
         // Accessibility semantics only for projects that opted in (see accessibility.rs).
         let a11y = self.a11y_enabled();
         // Shared-namespace IDs, collected once for every generated export ID.
-        let taken = if a11y || nodes.iter().any(|n| n.gradient.is_some()) {
+        let taken = if a11y
+            || !self.mattes.is_empty()
+            || nodes
+                .iter()
+                .any(|n| n.gradient.is_some() || n.effects.is_some())
+            || self.groups.iter().any(|g| g.effects.is_some())
+        {
             self.export_ids()
         } else {
             Default::default()
@@ -275,11 +297,65 @@ impl Project {
             .rev()
             .map(|g| (g.id.as_str(), g))
             .collect();
+        // Clip paths, masks and group filters are defined once, up front.
+        let members: HashSet<&str> = self
+            .mattes
+            .iter()
+            .flat_map(|m| &m.nodes)
+            .map(String::as_str)
+            .collect();
+        let mut group_filters: HashMap<&str, String> = HashMap::new();
+        if !self.mattes.is_empty()
+            || self
+                .groups
+                .iter()
+                .any(|g| g.effects.as_ref().is_some_and(|e| !e.filter.is_empty()))
+        {
+            let by_id: HashMap<&str, &Node> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+            svg.push_str("<defs>\n");
+            for m in &self.mattes {
+                self.write_matte(&mut svg, m, &by_id, &taken)?;
+            }
+            for g in &self.groups {
+                let Some(e) = g.effects.as_ref().filter(|e| !e.filter.is_empty()) else {
+                    continue;
+                };
+                let region = e.filter_region.unwrap_or_else(|| {
+                    let mut ids = HashSet::from([g.id.as_str()]);
+                    // Descendant groups (validated depth <= 32).
+                    for _ in 0..33 {
+                        for other in &self.groups {
+                            if other.parent_id.as_deref().is_some_and(|p| ids.contains(p)) {
+                                ids.insert(other.id.as_str());
+                            }
+                        }
+                    }
+                    let bounds = nodes
+                        .iter()
+                        .filter(|n| {
+                            n.visible && n.group.as_deref().is_some_and(|id| ids.contains(id))
+                        })
+                        .map(crate::arrange::transformed_bounds)
+                        .reduce(crate::arrange::union)
+                        .unwrap_or([0., 0., self.width, self.height]);
+                    crate::effects::filter_region(&e.filter, bounds)
+                });
+                let id = export_id_in(&taken, &format!("{}-filter", g.id));
+                writeln!(
+                    svg,
+                    "{}",
+                    crate::effects::filter_element(&id, &e.filter, region)
+                )
+                .unwrap();
+                group_filters.insert(g.id.as_str(), id);
+            }
+            svg.push_str("</defs>\n");
+        }
         let mut open: Vec<&str> = vec![];
         let mut path: Vec<&str> = vec![];
         let mut group_markup = 0usize;
-        for node in nodes {
-            if !node.visible {
+        for node in &nodes {
+            if !node.visible || members.contains(node.id.as_str()) {
                 continue;
             }
             if svg.len() > MAX_SVG_BYTES {
@@ -306,10 +382,21 @@ impl Project {
             }
             for &id in &path[shared..] {
                 let start = svg.len();
-                let name = groups.get(id).map(|g| g.name.as_str()).unwrap_or_default();
+                let group = groups.get(id);
+                let name = group.map(|g| g.name.as_str()).unwrap_or_default();
+                let effects = group
+                    .and_then(|g| g.effects.as_ref())
+                    .map(|e| {
+                        crate::effects::effect_attributes(
+                            e,
+                            group_filters.get(id).map(String::as_str),
+                            true,
+                        )
+                    })
+                    .unwrap_or_default();
                 writeln!(
                     svg,
-                    "<g id=\"{}\" data-splinely-group=\"{}\" aria-label=\"{}\">",
+                    "<g id=\"{}\" data-splinely-group=\"{}\" aria-label=\"{}\"{effects}>",
                     xml(id)?,
                     xml(id)?,
                     xml(name)?
@@ -324,24 +411,7 @@ impl Project {
                 }
                 open.push(id);
             }
-            let t = node.transform;
-            let s = node.style;
-            let (fill, fill_opacity) = match &node.gradient {
-                Some(gradient) => {
-                    let id = export_id_in(&taken, &format!("{}-gradient", node.id));
-                    writeln!(svg, "<defs>{}</defs>", gradient.svg_element(&id)).unwrap();
-                    (format!("url(#{id})"), 1.0)
-                }
-                None => (css_color(s.fill), s.fill.a),
-            };
-            let a11y_attrs = self.a11y_node_attributes(&node, xml)?;
-            let common = format!("id=\"{}\" data-splinely-node=\"{}\" transform=\"translate({} {}) rotate({}) scale({} {})\" fill=\"{}\" fill-opacity=\"{}\" stroke=\"{}\" stroke-opacity=\"{}\" stroke-width=\"{}\" opacity=\"{}\"{a11y_attrs}", xml(&node.id)?,xml(&node.id)?,t.x,t.y,t.rotation,t.scale_x,t.scale_y,fill,fill_opacity,s.stroke.map(css_color).unwrap_or_else(|| "none".into()),s.stroke.map(|c| c.a).unwrap_or(1.0),s.stroke_width,s.opacity);
-            match node.kind {
-                NodeKind::Path {d,evenodd,..} => writeln!(svg,"<path {common} d=\"{}\" fill-rule=\"{}\"/>",xml(&d)?,if evenodd {"evenodd"}else{"nonzero"}).unwrap(),
-                NodeKind::Rect {x,y,width,height,rx} => writeln!(svg,"<rect {common} x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\" rx=\"{rx}\"/>").unwrap(),
-                NodeKind::Circle {cx,cy,radius} => writeln!(svg,"<circle {common} cx=\"{cx}\" cy=\"{cy}\" r=\"{radius}\"/>").unwrap(),
-                NodeKind::Text {x,y,text,font_size} => writeln!(svg,"<text {common} x=\"{x}\" y=\"{y}\" font-size=\"{font_size}\">{}</text>",xml(&text)?).unwrap(),
-            }
+            self.write_node(&mut svg, node, &taken, false)?;
         }
         for _ in open {
             svg.push_str("</g>\n");
@@ -353,6 +423,136 @@ impl Project {
     }
 }
 impl Project {
+    /// One node, wrapped in a `<g>` carrying its effects; `clip`: inside a `<clipPath>`.
+    pub(crate) fn write_node(
+        &self,
+        svg: &mut String,
+        node: &Node,
+        taken: &HashSet<&str>,
+        clip: bool,
+    ) -> Result<(), DocumentError> {
+        let effects = node.effects.as_ref().filter(|e| !clip && !e.is_empty());
+        if let Some(e) = effects {
+            let filter_id = (!e.filter.is_empty()).then(|| {
+                let id = export_id_in(taken, &format!("{}-filter", node.id));
+                let region = e.filter_region.unwrap_or_else(|| {
+                    crate::effects::filter_region(
+                        &e.filter,
+                        crate::arrange::transformed_bounds(node),
+                    )
+                });
+                writeln!(
+                    svg,
+                    "<defs>{}</defs>",
+                    crate::effects::filter_element(&id, &e.filter, region)
+                )
+                .unwrap();
+                id
+            });
+            writeln!(
+                svg,
+                "<g data-splinely-effects=\"{}\"{}>",
+                xml(&node.id)?,
+                crate::effects::effect_attributes(e, filter_id.as_deref(), false)
+            )
+            .unwrap();
+        }
+        let t = node.transform;
+        let s = node.style;
+        let (fill, fill_opacity) = match &node.gradient {
+            Some(gradient) if !clip => {
+                let id = export_id_in(taken, &format!("{}-gradient", node.id));
+                writeln!(svg, "<defs>{}</defs>", gradient.svg_element(&id)).unwrap();
+                (format!("url(#{id})"), 1.0)
+            }
+            _ => (css_color(s.fill), s.fill.a),
+        };
+        let a11y_attrs = if clip {
+            String::new()
+        } else {
+            self.a11y_node_attributes(node, xml)?
+        };
+        let stroke_attrs = node
+            .stroke_style
+            .as_ref()
+            .map(crate::effects::stroke_attributes)
+            .unwrap_or_default();
+        let common = format!("id=\"{}\" data-splinely-node=\"{}\" transform=\"translate({} {}) rotate({}) scale({} {})\" fill=\"{}\" fill-opacity=\"{}\" stroke=\"{}\" stroke-opacity=\"{}\" stroke-width=\"{}\" opacity=\"{}\"{stroke_attrs}{a11y_attrs}", xml(&node.id)?,xml(&node.id)?,t.x,t.y,t.rotation,t.scale_x,t.scale_y,fill,fill_opacity,s.stroke.map(css_color).unwrap_or_else(|| "none".into()),s.stroke.map(|c| c.a).unwrap_or(1.0),s.stroke_width,s.opacity);
+        match &node.kind {
+            NodeKind::Path { d, evenodd, .. } => {
+                let rule = if *evenodd { "evenodd" } else { "nonzero" };
+                let clip_rule = if clip { format!(" clip-rule=\"{rule}\"") } else { String::new() };
+                writeln!(svg,"<path {common} d=\"{}\" fill-rule=\"{rule}\"{clip_rule}/>",xml(d)?).unwrap()
+            }
+            NodeKind::Rect {x,y,width,height,rx} => writeln!(svg,"<rect {common} x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\" rx=\"{rx}\"/>").unwrap(),
+            NodeKind::Circle {cx,cy,radius} => writeln!(svg,"<circle {common} cx=\"{cx}\" cy=\"{cy}\" r=\"{radius}\"/>").unwrap(),
+            NodeKind::Text {x,y,text,font_size} => writeln!(svg,"<text {common} x=\"{x}\" y=\"{y}\" font-size=\"{font_size}\">{}</text>",xml(text)?).unwrap(),
+            NodeKind::Image { x, y, width, height, asset_id } => {
+                let asset = self.image_assets.iter().find(|a| &a.id == asset_id).ok_or_else(|| DocumentError(format!("node {}: missing image asset {asset_id}", node.id)))?;
+                if svg.len() + asset.data_base64.len() > MAX_SVG_BYTES {
+                    return Err(too_large());
+                }
+                writeln!(svg,"<image {common} x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\" preserveAspectRatio=\"none\" href=\"data:{};base64,{}\"/>", asset.mime_type, asset.data_base64).unwrap()
+            }
+        }
+        if effects.is_some() {
+            svg.push_str("</g>\n");
+        }
+        Ok(())
+    }
+
+    /// `<clipPath>` / `<mask>` with its (evaluated, visible) member nodes.
+    fn write_matte(
+        &self,
+        svg: &mut String,
+        m: &Matte,
+        nodes: &HashMap<&str, &Node>,
+        taken: &HashSet<&str>,
+    ) -> Result<(), DocumentError> {
+        let clip_attr = m
+            .clip
+            .as_ref()
+            .map(|c| format!(" clip-path=\"url(#{c})\""))
+            .unwrap_or_default();
+        match m.kind {
+            MatteKind::Clip => {
+                writeln!(
+                    svg,
+                    "<clipPath id=\"{}\" clipPathUnits=\"userSpaceOnUse\"{clip_attr}>",
+                    m.id
+                )
+                .unwrap();
+            }
+            MatteKind::Luminance | MatteKind::Alpha => {
+                let r = crate::effects::mask_region(self, m);
+                let kind = if m.kind == MatteKind::Alpha {
+                    " mask-type=\"alpha\" style=\"mask-type:alpha\""
+                } else {
+                    ""
+                };
+                writeln!(svg, "<mask id=\"{}\" maskUnits=\"userSpaceOnUse\" maskContentUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"{kind}>", m.id, r[0], r[1], r[2], r[3]).unwrap();
+                if !clip_attr.is_empty() {
+                    writeln!(svg, "<g{clip_attr}>").unwrap();
+                }
+            }
+        }
+        for id in &m.nodes {
+            if let Some(node) = nodes.get(id.as_str()).filter(|n| n.visible) {
+                self.write_node(svg, node, taken, m.kind == MatteKind::Clip)?;
+            }
+        }
+        match m.kind {
+            MatteKind::Clip => svg.push_str("</clipPath>\n"),
+            _ => {
+                if !clip_attr.is_empty() {
+                    svg.push_str("</g>\n");
+                }
+                svg.push_str("</mask>\n")
+            }
+        }
+        Ok(())
+    }
+
     /// Export ID of a node's gradient, unique within the shared ID namespace.
     pub fn gradient_id(&self, node: &str) -> String {
         self.export_id(&format!("{node}-gradient"))

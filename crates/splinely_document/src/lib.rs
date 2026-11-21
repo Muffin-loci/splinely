@@ -10,6 +10,7 @@ mod boolean;
 mod browser_host;
 mod conversion;
 pub mod crash;
+mod effects;
 mod follow;
 mod geometry;
 mod groups;
@@ -31,6 +32,7 @@ mod skin;
 mod svg;
 mod svg_convert;
 mod svg_import;
+mod svg_import_css;
 mod svg_import_gradient;
 mod svg_import_image;
 mod svg_import_report;
@@ -52,6 +54,13 @@ pub use binary::{
     SPLY_MAX_DEPTH, SPLY_MINOR,
 };
 pub use boolean::BooleanOp;
+pub use effects::effect_limits;
+/// SVG markup of effects, shared by exports and the editor's native preview.
+pub mod svg_effects {
+    pub use crate::effects::{
+        effect_attributes, filter_element, filter_region, mask_region, rgb, stroke_attributes,
+    };
+}
 pub use browser_host::BrowserExportOptions;
 pub use follow::{blend_values, smooth_toward, StateFade};
 pub use groups::group_rig_bone;
@@ -59,11 +68,11 @@ pub use history::*;
 pub use ik::{IK_CCD_ITERATIONS, IK_ITERATIONS, IK_MAX_CHAIN, IK_MAX_CONSTRAINTS};
 pub use skin::{canonical_path, skin_point_count, SKIN_AUTO_INFLUENCES, SKIN_DEFAULT_FALLOFF, SKIN_MAX_BONES};
 pub use model::*;
-pub use morph::morph_paths;
+pub use morph::{morph_chain, morph_paths, Morph};
 pub use motion::{MOTION_MAX_CHORDS, MOTION_TOTAL_CHORDS};
 pub use project_file::MAX_PROJECT_FILE_BYTES;
 pub use svg::{EmbedFormat, SvgOptions, MAX_SVG_BYTES, MAX_SVG_GROUP_MARKUP_BYTES};
-pub use svg_import::path_bounds;
+pub use svg_import::{path_bounds, SvgImportOptions};
 pub use svg_import_report::{
     limits as svg_import_limits, ImportDiagnostic, ImportFailure, ImportOutcome, ImportReport,
     ImportStatus,

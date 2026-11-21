@@ -48,8 +48,27 @@ test('scripts, styles, foreign content, links, animation and external references
   assert.deepEqual(names(root),['use','use','use','rect','circle'],'only allowlisted SVG elements stay');
   const [u1,u2,u3,rect,circle]=root.children;
   assert.equal(u1.getAttribute('href'),null);assert.equal(u2.getAttribute('xlink:href'),'#r');assert.equal(u3.getAttribute('href'),null);
-  assert.deepEqual([...rect.map],[['id','r'],['stroke','url( "#ok" )']]);
+  assert.deepEqual([...rect.map],[['id','r'],['stroke','url( "#ok" )'],['filter','url(#f)']]);
   assert.deepEqual([...circle.map],[['fill','URL(#g)'],['stroke','rgb(1 2 3)'],['aria-label','a \\ b'],['data-x','url(x)']]);
+});
+
+test('effects and embedded images survive; other image data and styles do not',()=>{
+  const png='data:image/png;base64,iVBORw0KGgo=';
+  const root=el(SVG,'svg',{},
+    el(SVG,'defs',{},el(SVG,'filter',{id:'f',filterUnits:'userSpaceOnUse',x:'0',y:'0',width:'9',height:'9'},
+      el(SVG,'feGaussianBlur',{in:'SourceGraphic',result:'r0',stdDeviation:'2 2'}),el(SVG,'feTurbulence',{}),
+      el(SVG,'feMerge',{},el(SVG,'feMergeNode',{in:'r0'})))),
+    el(SVG,'mask',{id:'m',maskUnits:'userSpaceOnUse','mask-type':'alpha',style:'mask-type:alpha'},el(SVG,'rect',{id:'mr'})),
+    el(SVG,'g',{filter:'url(#f)',mask:'url(#m)',style:'mix-blend-mode:multiply'},el(SVG,'image',{id:'i',href:png,preserveAspectRatio:'none'})),
+    el(SVG,'image',{href:'data:image/svg+xml;base64,PHN2Zz4='}),el(SVG,'image',{href:png+'"onload="x'}),
+    el(SVG,'g',{style:'mix-blend-mode:multiply;background:url(https://e/x)'}));
+  sanitize(root);
+  assert.deepEqual(names(root),['defs','mask','g','g']);
+  const [defs,,g,g2]=root.children;
+  assert.deepEqual(names(defs.children[0]),['feGaussianBlur','feMerge'],'unsupported primitives go');
+  assert.deepEqual([...g.map],[['filter','url(#f)'],['mask','url(#m)'],['style','mix-blend-mode:multiply']]);
+  assert.equal(g.children[0].getAttribute('href'),png);
+  assert.equal(g2.getAttribute('style'),null);
 });
 
 test('mount() sanitizes element sources in an inert document before they reach the page',()=>{

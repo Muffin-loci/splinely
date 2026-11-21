@@ -93,10 +93,10 @@ fn strict_refuses_lossy_imports_and_writes_nothing() {
 fn refused_import_carries_rejecting_diagnostics() {
     let dir = tempdir().unwrap();
     let out = dir.path().join("none.sply");
-    let bad = dir.path().join("ext.svg");
-    std::fs::write(&bad, r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><image href="https://example.test/a.png" width="9" height="9"/></svg>"#).unwrap();
+    let bad = dir.path().join("ent.svg");
+    std::fs::write(&bad, r#"<!DOCTYPE svg [<!ENTITY % p "x">]><svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9"/></svg>"#).unwrap();
     for (input, code) in [
-        (bad.to_str().unwrap().to_owned(), "image-external"),
+        (bad.to_str().unwrap().to_owned(), "dtd-entity"),
         (fixture("malformed"), "svg-malformed"),
     ] {
         let o = run(&["import-svg", &input, "--output", out.to_str().unwrap()]);
@@ -131,9 +131,66 @@ fn report_file_and_stdout_output_keep_stdout_a_project() {
         .unwrap()
         .starts_with("fnv1a64:"));
     let r: Value = serde_json::from_slice(&std::fs::read(&report).unwrap()).unwrap();
-    assert!(codes(&r, "dropped").contains(&"image-raster".to_owned()));
+    assert!(r["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["element"] == "image"));
     // without --report the report goes to stderr instead of being lost
     let o = run(&["import-svg", &fixture("data_uri_image"), "--output", "-"]);
     let err: Value = serde_json::from_slice(&o.stderr).unwrap();
-    assert!(err["importReport"]["dropped"].as_u64().unwrap() >= 1);
+    assert!(err["importReport"]["imported"].as_u64().unwrap() >= 1);
+}
+
+#[test]
+fn local_images_need_the_allow_flag_and_stay_in_the_svg_directory() {
+    let dir = tempdir().unwrap();
+    std::fs::copy(
+        format!(
+            "{}/../splinely_document/tests/fixtures/images/tiny.png",
+            env!("CARGO_MANIFEST_DIR")
+        ),
+        dir.path().join("tiny.png"),
+    )
+    .unwrap();
+    let svg = dir.path().join("pic.svg");
+    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><image href="tiny.png" width="7" height="5"/><image href="https://example.test/a.png" width="9" height="9"/></svg>"#).unwrap();
+    let out = dir.path().join("pic.sply");
+    let o = run(&[
+        "import-svg",
+        svg.to_str().unwrap(),
+        "--output",
+        out.to_str().unwrap(),
+    ]);
+    let v: Value = if o.status.success() {
+        serde_json::from_slice(&o.stdout).unwrap()
+    } else {
+        serde_json::from_slice(&o.stderr).unwrap()
+    };
+    let report = if o.status.success() {
+        &v["report"]
+    } else {
+        &v["error"]["importReport"]
+    };
+    assert!(
+        codes(report, "dropped").contains(&"image-local-consent".to_owned()),
+        "{v}"
+    );
+    assert!(
+        codes(report, "dropped").contains(&"image-external".to_owned()),
+        "{v}"
+    );
+    let o = run(&[
+        "import-svg",
+        svg.to_str().unwrap(),
+        "--output",
+        out.to_str().unwrap(),
+        "--allow-local-images",
+    ]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(codes(&v["report"], "imported").contains(&"image-local".to_owned()));
+    let p = Project::load_file(&out).unwrap();
+    assert_eq!(p.image_assets.len(), 1);
+    assert_eq!((p.image_assets[0].width, p.image_assets[0].height), (7, 5));
 }

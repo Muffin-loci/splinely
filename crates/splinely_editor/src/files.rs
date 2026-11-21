@@ -339,6 +339,12 @@ impl Editor {
     }
 
     pub(super) fn import_svg(&mut self, path: &str) {
+        self.import_svg_with(path, false);
+    }
+
+    /// `allow_local_images`: the user agreed that `<image>` files next to the SVG
+    /// (inside its directory) may be read and embedded.
+    pub(super) fn import_svg_with(&mut self, path: &str, allow_local_images: bool) {
         self.finish_edit();
         self.finish_drag();
         let source = match fs::read_to_string(path) {
@@ -348,7 +354,11 @@ impl Editor {
                 return;
             }
         };
-        match Project::from_svg_report(&source) {
+        let options = splinely_document::SvgImportOptions {
+            base_dir: std::path::Path::new(path).parent().map(|p| p.to_path_buf()),
+            allow_local_files: allow_local_images,
+        };
+        match Project::from_svg_report_with(&source, &options) {
             Ok(outcome) => {
                 let summary = super::svg_import_ui::summary(&outcome.report);
                 let losses = outcome.report.has_losses();

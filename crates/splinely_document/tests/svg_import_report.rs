@@ -217,22 +217,13 @@ fn gradient_href_inheritance_units_and_unsupported_parts() {
     ] {
         assert!(has(&out.report, ImportStatus::Approximated, code), "{code}");
     }
-    // unknown reference is rejected, never silently solid
-    assert!(
-        Project::from_svg_report(&svg(r##"<rect width="9" height="9" fill="url(#none)"/>"##))
-            .is_err()
-    );
-    // patterns are not gradients
-    let f = fail(&svg(
-        r##"<pattern id="p"/><rect width="9" height="9" fill="url(#p)"/>"##,
-    ));
-    assert!(has(
-        &f.report,
-        ImportStatus::Rejected,
-        "element-unsupported"
-    ));
-    let f = fail(&svg(r##"<rect width="9" height="9" fill="url(#p)"/>"##));
-    assert!(has(&f.report, ImportStatus::Rejected, "url-unsupported"));
+    // An unknown reference paints nothing (as in browsers) and is reported, never silently solid.
+    let o = Project::from_svg_report(&svg(
+        r##"<rect width="9" height="9" fill="url(#none)"/><rect width="5" height="5"/>"##,
+    ))
+    .unwrap();
+    assert!(has(&o.report, ImportStatus::Dropped, "url-unsupported"));
+    assert_eq!(o.project.nodes.len(), 1);
 }
 
 #[test]
@@ -270,16 +261,43 @@ fn text_tspans_whitespace_and_positions() {
     assert!(has(&f.report, ImportStatus::Rejected, "text-limit"));
 }
 
+fn real(name: &str) -> Vec<u8> {
+    std::fs::read(format!(
+        "{}/tests/fixtures/images/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
+}
+
 #[test]
-fn raster_data_uris_are_validated_then_reported_as_dropped() {
+fn raster_data_uris_become_embedded_image_nodes() {
     let p = ok(&image(&format!(
         "data:image/png;base64,{}",
-        b64(&png(40, 30))
+        b64(&real("green-40x30.png"))
     )));
+    let node = p.project.nodes.iter().find(|n| n.id == "im").unwrap();
+    // preserveAspectRatio xMidYMid meet: 40x30 into 30x20 -> 26.67x20, centred.
+    let NodeKind::Image {
+        x,
+        y,
+        width,
+        height,
+        asset_id,
+    } = &node.kind
+    else {
+        panic!("{:?}", node.kind)
+    };
+    assert!((width - 80. / 3.).abs() < 1e-6 && (*height - 20.).abs() < 1e-9);
+    assert!((x - (1. + (30. - 80. / 3.) / 2.)).abs() < 1e-6 && (*y - 2.).abs() < 1e-9);
+    let asset = &p.project.image_assets[0];
     assert_eq!(
-        p.project.nodes.len(),
-        1,
-        "raster pixels are not faked as nodes"
+        (
+            &asset.id,
+            asset.width,
+            asset.height,
+            asset.mime_type.as_str()
+        ),
+        (asset_id, 40, 30, "image/png")
     );
     let d = p
         .report
@@ -289,30 +307,55 @@ fn raster_data_uris_are_validated_then_reported_as_dropped() {
         .unwrap();
     assert_eq!(
         (d.status, d.id.as_deref()),
-        (ImportStatus::Dropped, Some("im"))
+        (ImportStatus::Imported, Some("im"))
     );
-    assert!(d.message.contains("40x30") && d.message.contains("no image node"));
-    let j = ok(&image(&format!(
-        "data:image/jpeg;base64,{}",
-        b64(&jpeg(7, 5))
+    assert!(d.message.contains("40x30"));
+    // Export draws it; the project round-trips through JSON and binary.
+    let svg_out = p.project.to_static_svg(0.).unwrap();
+    assert!(svg_out.contains("<image ") && svg_out.contains("data:image/png;base64,"));
+    assert_eq!(
+        Project::from_json(&p.project.to_json().unwrap()).unwrap(),
+        p.project
+    );
+    assert_eq!(
+        Project::from_binary(&p.project.to_binary().unwrap()).unwrap(),
+        p.project
+    );
+    for (mime, file) in [("image/jpeg", "tiny.jpg"), ("image/webp", "tiny.webp")] {
+        let j = ok(&image(&format!("data:{mime};base64,{}", b64(&real(file)))));
+        assert!(
+            j.report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "image-raster" && d.message.contains("7x5")),
+            "{mime}"
+        );
+        assert_eq!(j.project.image_assets[0].mime_type, mime);
+    }
+    // slice: the image overflows its box and gets a clip matte of the box.
+    let s = ok(&svg(&format!(
+        r##"<image id="im" width="30" height="30" preserveAspectRatio="xMidYMid slice" href="data:image/png;base64,{}"/>"##,
+        b64(&real("green-40x30.png"))
     )));
-    assert!(j
-        .report
-        .diagnostics
+    let n = s.project.nodes.iter().find(|n| n.id == "im").unwrap();
+    let clip = n.effects.as_ref().and_then(|e| e.clip.clone()).unwrap();
+    assert!(s
+        .project
+        .mattes
         .iter()
-        .any(|d| d.code == "image-raster" && d.message.contains("7x5")));
+        .any(|m| m.id == clip && m.kind == MatteKind::Clip));
 }
 
 #[test]
-fn bad_or_external_images_cancel_the_import_with_a_diagnostic() {
+fn bad_or_external_images_are_dropped_with_a_diagnostic() {
     let mut bad_crc = png(4, 4);
     bad_crc[20] ^= 0xff;
     let mut huge_dims = png(20_000, 20_000);
     let cases: Vec<(String, &str)> = vec![
         ("https://example.test/a.png".into(), "image-external"),
-        ("file:///etc/passwd".into(), "image-external"),
-        ("a.png".into(), "image-external"),
-        ("//example.test/a.png".into(), "image-external"),
+        ("file:///etc/passwd".into(), "image-local-consent"),
+        ("a.png".into(), "image-local-consent"),
+        ("//example.test/a.png".into(), "image-local-consent"),
         (
             format!("data:image/png;base64,{}", b64(&bad_crc)),
             "image-malformed",
@@ -320,6 +363,11 @@ fn bad_or_external_images_cancel_the_import_with_a_diagnostic() {
         (
             format!("data:image/png;base64,{}", b64(&huge_dims)),
             "image-too-large",
+        ),
+        // structurally valid, but the pixels do not decode
+        (
+            format!("data:image/png;base64,{}", b64(&png(4, 4))),
+            "image-malformed",
         ),
         (
             format!("data:image/png;base64,{}", b64(&jpeg(2, 2))),
@@ -335,36 +383,67 @@ fn bad_or_external_images_cancel_the_import_with_a_diagnostic() {
     ];
     huge_dims.clear();
     for (href, code) in cases {
-        let f = fail(&image(&href));
+        let o = ok(&image(&href));
         assert!(
-            has(&f.report, ImportStatus::Rejected, code),
+            has(&o.report, ImportStatus::Dropped, code) && o.project.image_assets.is_empty(),
             "{href}: {:?}",
-            f.report.diagnostics
+            o.report.diagnostics
         );
     }
-    // size limits: > 3 MiB of image data, > 32 images, > 8 MiB total
+    // size limits: > 32 images and the source size still cancel the import
     let mut big = png(10, 10);
     big.extend(vec![0u8; 3 * 1024 * 1024]);
-    // (base64 of > 3 MiB is also over the 4 MiB source limit; either limit stops it)
     let f = fail(&image(&format!("data:image/png;base64,{}", b64(&big))));
-    assert!(
-        has(&f.report, ImportStatus::Rejected, "limit-source")
-            || has(&f.report, ImportStatus::Rejected, "image-too-large")
-    );
-    let tiny = format!("data:image/png;base64,{}", b64(&png(2, 2)));
+    assert!(has(&f.report, ImportStatus::Rejected, "limit-source"));
+    let tiny = format!("data:image/png;base64,{}", b64(&real("tiny.png")));
     let many: String = (0..33)
         .map(|i| format!(r##"<image id="i{i}" width="1" height="1" href="{tiny}"/>"##))
         .collect();
     let f = fail(&svg(&many));
     assert!(has(&f.report, ImportStatus::Rejected, "limit-images"));
-    let mut two_mib = png(10, 10);
-    two_mib.extend(vec![0u8; 2_500_000]);
-    let one = format!("data:image/png;base64,{}", b64(&two_mib));
-    let total: String = (0..4)
-        .map(|i| format!(r##"<image id="t{i}" width="1" height="1" href="{one}"/>"##))
+    // the same picture used twice is stored once
+    let twice: String = (0..2)
+        .map(|i| format!(r##"<image id="i{i}" width="1" height="1" href="{tiny}"/>"##))
         .collect();
-    // 4 * 2.5 MB > 8 MiB source limit as well; either limit must stop it
-    assert!(Project::from_svg_report(&svg(&total)).is_err());
+    let o = ok(&svg(&twice));
+    assert_eq!(
+        (o.project.nodes.len(), o.project.image_assets.len()),
+        (2, 1)
+    );
+}
+
+#[test]
+fn local_image_files_need_consent_and_stay_inside_the_svg_directory() {
+    let dir = std::env::temp_dir().join(format!("splinely-local-images-{}", std::process::id()));
+    let inner = dir.join("art");
+    std::fs::create_dir_all(&inner).unwrap();
+    std::fs::write(inner.join("pic.png"), real("green-40x30.png")).unwrap();
+    std::fs::write(dir.join("secret.txt"), b"not an image").unwrap();
+    let source = svg(
+        r##"<image id="a" width="40" height="30" href="pic.png"/><image id="b" width="4" height="4" href="../secret.txt"/><rect width="1" height="1"/>"##,
+    );
+    // Without consent nothing is read.
+    let plain = ok(&source);
+    assert!(has(
+        &plain.report,
+        ImportStatus::Dropped,
+        "image-local-consent"
+    ));
+    assert!(plain.project.image_assets.is_empty());
+    let options = SvgImportOptions {
+        base_dir: Some(inner.clone()),
+        allow_local_files: true,
+    };
+    let o = Project::from_svg_report_with(&source, &options).unwrap();
+    assert_eq!(o.project.image_assets.len(), 1);
+    assert!(has(&o.report, ImportStatus::Imported, "image-local"));
+    // ../secret.txt lies outside the SVG's directory: refused, never read.
+    assert!(o
+        .report
+        .diagnostics
+        .iter()
+        .any(|d| d.status == ImportStatus::Dropped && d.message.contains("outside")));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -378,8 +457,13 @@ fn svg_data_uri_images_become_vector_groups_and_nest_only_once() {
         panic!()
     };
     assert_eq!(*bounds, [65., 15., 40., 40.]);
-    assert!(has(&out.report, ImportStatus::Dropped, "image-raster"));
-    assert!(has(&out.report, ImportStatus::Approximated, "image-clip"));
+    // The nested drawing is clipped to its image box.
+    let badge = p.groups.iter().find(|g| g.id == "badge").unwrap();
+    assert!(badge
+        .effects
+        .as_ref()
+        .and_then(|e| e.clip.as_ref())
+        .is_some());
     // An image inside a nested SVG image is dropped, not followed.
     let inner = "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'><rect width='4' height='4'/><image width='2' height='2' href='http://x.test/a.png'/></svg>";
     let outer = format!("data:image/svg+xml;base64,{}", b64(inner.as_bytes()));
@@ -391,24 +475,24 @@ fn svg_data_uri_images_become_vector_groups_and_nest_only_once() {
         ImportStatus::Dropped,
         "image-nested-dropped"
     ));
-    // Nested SVG with unsupported appearance fails the whole import.
+    // Hostile nested SVG content is dropped like at the top level (scripts never run).
     let bad =
-        "<svg xmlns='http://www.w3.org/2000/svg'><rect width='4' height='4' filter='blur'/></svg>";
-    let f = fail(&svg(&format!(
+        "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script><rect width='4' height='4'/></svg>";
+    let o = ok(&svg(&format!(
         r##"<image width="20" height="20" href="data:image/svg+xml;base64,{}"/>"##,
         b64(bad.as_bytes())
     )));
-    assert!(f.report.rejected > 0);
+    assert!(has(&o.report, ImportStatus::Dropped, "script-dropped"));
     // Nested SVG too large (> 512 KiB).
     let pad = format!(
         "<svg xmlns='http://www.w3.org/2000/svg'><!--{}--><rect width='1' height='1'/></svg>",
         "x".repeat(600_000)
     );
-    let f = fail(&svg(&format!(
-        r##"<image width="20" height="20" href="data:image/svg+xml;base64,{}"/>"##,
+    let o = ok(&svg(&format!(
+        r##"<rect width="1" height="1"/><image width="20" height="20" href="data:image/svg+xml;base64,{}"/>"##,
         b64(pad.as_bytes())
     )));
-    assert!(has(&f.report, ImportStatus::Rejected, "image-too-large"));
+    assert!(has(&o.report, ImportStatus::Dropped, "image-too-large"));
 }
 
 #[test]
@@ -432,9 +516,11 @@ fn hostile_inputs_hit_explicit_limits() {
     // cyclic use
     let f = fail(&svg(r##"<g id="a"><use href="#a"/></g><use href="#a"/>"##));
     assert!(has(&f.report, ImportStatus::Rejected, "use-cycle"));
-    // external use
-    let f = fail(&svg(r##"<use href="other.svg#x"/>"##));
-    assert!(has(&f.report, ImportStatus::Rejected, "reference-external"));
+    // external use: never followed, reported
+    let o = ok(&svg(
+        r##"<use href="other.svg#x"/><rect width="1" height="1"/>"##,
+    ));
+    assert!(has(&o.report, ImportStatus::Dropped, "reference-external"));
     // bounded use still works
     let o = ok(&svg(
         r##"<defs><rect id="r" width="5" height="5"/></defs><use href="#r"/><use href="#r" x="10"/>"##,
@@ -499,11 +585,33 @@ fn hostile_inputs_hit_explicit_limits() {
         ImportStatus::Rejected,
         "limit-source"
     ));
-    // DTD entities
-    assert!(Project::from_svg_report(
-        "<!DOCTYPE svg [<!ENTITY a 'x'>]><svg xmlns='http://www.w3.org/2000/svg'/>"
-    )
-    .is_err());
+    // DTD: plain short internal entities are expanded; parameter, external and
+    // nested entities (billion laughs) are refused before parsing.
+    let o = ok("<!DOCTYPE svg [<!ENTITY w '10'>]><svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='&w;' height='&w;'/></svg>");
+    assert!(has(&o.report, ImportStatus::Dropped, "doctype"));
+    let NodeKind::Path { bounds, .. } = &o.project.nodes[0].kind else {
+        panic!()
+    };
+    assert_eq!(bounds[2], 10.);
+    for dtd in [
+        "<!DOCTYPE svg [<!ENTITY % p 'x'>]>",
+        "<!DOCTYPE svg [<!ENTITY e SYSTEM 'file:///etc/passwd'>]>",
+        "<!DOCTYPE svg [<!ENTITY a 'xx'><!ENTITY b '&a;&a;'>]>",
+    ] {
+        let f = fail(&format!(
+            "{dtd}<svg xmlns='http://www.w3.org/2000/svg'><rect width='1' height='1'/></svg>"
+        ));
+        assert!(
+            has(&f.report, ImportStatus::Rejected, "dtd-entity"),
+            "{dtd}"
+        );
+    }
+    let huge = format!("<!DOCTYPE svg [<!ENTITY a '{}'>]><svg xmlns='http://www.w3.org/2000/svg'><text>{}</text></svg>", "x".repeat(4000), "&a;".repeat(4000));
+    assert!(has(
+        &fail(&huge).report,
+        ImportStatus::Rejected,
+        "limit-entities"
+    ));
 }
 
 #[test]
@@ -512,16 +620,58 @@ fn malformed_input_fails_without_a_partial_document() {
     assert!(has(&f.report, ImportStatus::Rejected, "svg-malformed"));
     assert_eq!(f.report.imported, 0);
     assert!(Project::from_svg(&fixture("malformed")).is_err());
-    for body in [
-        r##"<rect width="9" height="9" style="fill:red;behavior:url(x)"/>"##,
-        r##"<rect width="9" height="9" onload="x()"/>"##,
-        r##"<a href="https://x.test"><rect width="9" height="9"/></a>"##,
-        r##"<rect width="9" height="9" stroke-dasharray="3 1" stroke="#000"/>"##,
-        r##"<image href="data:text/html;base64,PGI+"/>"##,
+    // Unsafe or unknown parts of an otherwise valid drawing are dropped and reported.
+    for (body, code) in [
+        (
+            r##"<rect width="9" height="9" style="fill:red;behavior:url(x)"/>"##,
+            "css-ignored",
+        ),
+        (
+            r##"<rect width="9" height="9" onload="x()"/>"##,
+            "attribute-unsafe",
+        ),
+        (
+            r##"<a href="https://x.test"><rect width="9" height="9"/></a>"##,
+            "link-dropped",
+        ),
+        (
+            r##"<rect width="9" height="9"/><image href="data:text/html;base64,PGI+"/>"##,
+            "image-unsupported-type",
+        ),
+        (
+            r##"<rect width="9" height="9"/><script>alert(1)</script>"##,
+            "script-dropped",
+        ),
+        (
+            r##"<rect width="9" height="9"/><foreignObject><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject>"##,
+            "foreign-object",
+        ),
     ] {
-        let f = fail(&svg(body));
-        assert!(f.report.rejected >= 1, "{body}");
+        let o = ok(&svg(body));
+        assert!(
+            has(&o.report, ImportStatus::Dropped, code),
+            "{body}: {:?}",
+            o.report.diagnostics
+        );
+        assert_eq!(o.project.nodes.len(), 1, "{body}");
+        let out = o
+            .project
+            .to_svg_with(&SvgOptions {
+                runtime: None,
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(!out.contains("alert") && !out.contains("onload"), "{body}");
     }
+    // Dashes, caps and joins are kept as a stroke style.
+    let o = ok(&svg(
+        r##"<rect width="9" height="9" stroke-dasharray="3 1" stroke-linecap="round" stroke="#000"/>"##,
+    ));
+    let style = o.project.nodes[0].stroke_style.as_ref().unwrap();
+    assert_eq!(
+        (style.dash_array.clone(), style.line_cap),
+        (vec![3., 1.], LineCap::Round)
+    );
 }
 
 #[test]

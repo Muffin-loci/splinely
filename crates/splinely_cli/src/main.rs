@@ -298,6 +298,10 @@ enum Command {
         /// the report always goes to stderr (stdout carries the project) unless given here.
         #[arg(long, value_name = "FILE")]
         report: Option<String>,
+        /// Embed raster/SVG images the file references by local path (only files inside
+        /// the SVG's own directory). Without it such references are dropped and reported.
+        #[arg(long)]
+        allow_local_images: bool,
     },
     /// Insert/replace a keyframe (number, colour, gradient or path) on a node or bone.
     Keyframe {
@@ -913,7 +917,8 @@ fn schema() -> Result<Value> {
         "blendClipExample":{"id":"overlay","duration":2,"looping":true,"autoplay":false,"blendMode":"weighted","weight":0.5,"tracks":[]},
         "blendActionExample":{"type":"blendClip","clipId":"overlay","weight":0,"duration":0.25},
         "pathEditing":{"insert":"path-insert INPUT ID --segment N --t 0.5 --output PATH; zero-based L/Q/C segments, M/Z excluded; shape-preserving de Casteljau split","handle":"path-handle INPUT ID --command-index N --handle control1|control2|anchor --x X --y Y --output PATH; parsed commands include M/Z; Q has control1 only","syntax":"M/L/Q/C/Z absolute or relative, normalized to absolute; H/V/S/T/A explicitly rejected","bounds":"Recomputed tight local bounds through core; all unrelated data and originalKind retained"},
-        "nodeKinds":["rect","circle","text","path"],
+        "nodeKinds":["rect","circle","text","path","image"],
+        "effectsExample":{"mattes":[{"id":"window","kind":"clip","nodes":["window-shape"]}],"node":{"effects":{"clip":"window","filter":[{"type":"gaussianBlur","stdDevX":2,"stdDevY":2},{"type":"dropShadow","dx":3,"dy":3,"stdDevX":2,"stdDevY":2,"color":{"r":0,"g":0,"b":0,"a":0.5}}]},"strokeStyle":{"lineCap":"round","lineJoin":"round","dashArray":[6,3]}},"imageNode":{"type":"image","x":0,"y":0,"width":64,"height":48,"assetId":"photo"},"imageAsset":{"id":"photo","name":"photo.png","mimeType":"image/png","width":64,"height":48,"dataBase64":"…"},"rules":"Matte members are nodes drawn only inside the matte (kind clip, luminance or alpha); group effects may also carry opacity; see docs/sply-format.md#effects-and-images"},
         "nodeMetadata":{"visible":{"default":true},"locked":{"default":false,"meaning":"Editor locking metadata, not a CLI write restriction"},"originalKind":{"default":null,"meaning":"Original rect/circle geometry retained by conversion; restoration requires unchanged path geometry"}},
         "layerOrder":"nodes array is back to front; reorder uses a zero-based final index",
         "conversion":"Rect/circle only; conversion can fail if geometry or existing animation references are incompatible. No references are silently removed.",
@@ -1204,10 +1209,28 @@ fn run(cli: Cli) -> Result<Value> {
             output,
             strict,
             report: report_path,
+            allow_local_images,
         } => {
             let bytes = read_bytes(&input)?;
             let source = utf8(&bytes, &input)?;
-            let outcome = Project::from_svg_report(source).map_err(|f| {
+            let options = splinely_document::SvgImportOptions {
+                base_dir: (input != "-")
+                    .then(|| {
+                        std::path::Path::new(&input)
+                            .parent()
+                            .map(|p| p.to_path_buf())
+                    })
+                    .flatten()
+                    .map(|p| {
+                        if p.as_os_str().is_empty() {
+                            std::path::PathBuf::from(".")
+                        } else {
+                            p
+                        }
+                    }),
+                allow_local_files: allow_local_images,
+            };
+            let outcome = Project::from_svg_report_with(source, &options).map_err(|f| {
                 let mut e = failure("unsupported_svg", &f.error);
                 e.import_report = Some(f.report.to_json());
                 e

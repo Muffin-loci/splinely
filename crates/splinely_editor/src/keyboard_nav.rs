@@ -119,7 +119,9 @@ pub(super) fn nudge_delta(key: egui::Key, shift: bool, small: f64, large: f64) -
 /// Where a shape sits in the document (its anchor plus transform offset).
 pub(super) fn node_position(node: &Node) -> (f64, f64) {
     let (x, y) = match &node.kind {
-        NodeKind::Rect { x, y, .. } | NodeKind::Text { x, y, .. } => (*x, *y),
+        NodeKind::Rect { x, y, .. }
+        | NodeKind::Text { x, y, .. }
+        | NodeKind::Image { x, y, .. } => (*x, *y),
         NodeKind::Circle { cx, cy, .. } => (*cx, *cy),
         NodeKind::Path { bounds, .. } => (bounds[0], bounds[1]),
     };
@@ -132,6 +134,7 @@ fn kind_label(node: &Node) -> &'static str {
         NodeKind::Circle { .. } => tr("Kreis"),
         NodeKind::Text { .. } => tr("Text"),
         NodeKind::Path { .. } => tr("Pfad"),
+        NodeKind::Image { .. } => tr("Bild"),
     }
 }
 

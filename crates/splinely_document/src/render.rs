@@ -10,8 +10,9 @@ fn svg_options() -> usvg::Options<'static> {
     usvg::Options {
         font_family: crate::default_font_family(&fonts),
         fontdb: fonts,
+        // Only embedded (validated) image assets: data URIs, never files or the network.
         image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|_, _, _| None),
+            resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
             resolve_string: Box::new(|_, _| None),
         },
         ..Default::default()

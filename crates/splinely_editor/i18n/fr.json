@@ -909,5 +909,8 @@
  "Verformt einen Pfad mit mehreren Knochen; jeder Punkt hat Gewichte. Rechtecke und Kreise werden zu Pfaden.": "Déforme un tracé avec plusieurs os ; chaque point a des poids. Les rectangles et cercles deviennent des tracés.",
  "kein Pol": "aucun pôle",
  "{}: {} von {} Punkten überwiegend": "{} : dominant sur {} des {} points",
- "📌 Spitze anheften": "📌 Épingler la pointe"
+ "📌 Spitze anheften": "📌 Épingler la pointe",
+ "Bild": "Image",
+ "Lokale Bilder erlauben und neu importieren": "Autoriser les images locales et réimporter",
+ "Die SVG-Datei verweist auf Bilddateien. Mit Zustimmung werden nur Dateien aus ihrem eigenen Ordner gelesen, geprüft und ins Projekt eingebettet; nichts wird aus dem Netz geladen.": "Le fichier SVG fait référence à des fichiers image. Avec votre accord, seuls les fichiers de son propre dossier sont lus, vérifiés et intégrés au projet ; rien n'est chargé depuis le réseau."
 }

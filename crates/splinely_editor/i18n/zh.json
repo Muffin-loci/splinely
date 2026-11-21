@@ -909,5 +909,8 @@
  "Verformt einen Pfad mit mehreren Knochen; jeder Punkt hat Gewichte. Rechtecke und Kreise werden zu Pfaden.": "用多根骨骼变形路径；每个点都有权重。矩形和圆会变为路径。",
  "kein Pol": "无极点",
  "{}: {} von {} Punkten überwiegend": "{}：在 {} / {} 个点上占主导",
- "📌 Spitze anheften": "📌 固定末端"
+ "📌 Spitze anheften": "📌 固定末端",
+ "Bild": "图像",
+ "Lokale Bilder erlauben und neu importieren": "允许本地图像并重新导入",
+ "Die SVG-Datei verweist auf Bilddateien. Mit Zustimmung werden nur Dateien aus ihrem eigenen Ordner gelesen, geprüft und ins Projekt eingebettet; nichts wird aus dem Netz geladen.": "该 SVG 文件引用了图像文件。经你同意后，只会读取、检查其所在文件夹中的文件并嵌入项目；不会从网络加载任何内容。"
 }

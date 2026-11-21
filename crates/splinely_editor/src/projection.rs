@@ -58,6 +58,21 @@ pub fn project_node(n: &Node) -> Option<SceneNode> {
                 size: *font_size as f32,
             },
         ),
+        NodeKind::Image {
+            x,
+            y,
+            width,
+            height,
+            asset_id,
+        } => (
+            *x,
+            *y,
+            Shape::Image {
+                width: *width as f32,
+                height: *height as f32,
+                asset_id: asset_id.clone(),
+            },
+        ),
     };
     // Geometry is transformed around SVG origin, just like exported transform lists.
     let a = n.transform.rotation.to_radians();

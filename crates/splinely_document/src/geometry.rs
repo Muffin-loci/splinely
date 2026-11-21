@@ -181,16 +181,6 @@ impl SubPath {
             / 2.
     }
 
-    pub fn centroid(&self) -> P {
-        let n = self.segs.len() as f64;
-        let (sx, sy) = self
-            .segs
-            .iter()
-            .map(|s| s.start())
-            .fold((0., 0.), |acc, p| (acc.0 + p.0, acc.1 + p.1));
-        (sx / n, sy / n)
-    }
-
     pub fn reversed(&self) -> SubPath {
         SubPath {
             segs: self.segs.iter().rev().map(Cubic::reversed).collect(),
