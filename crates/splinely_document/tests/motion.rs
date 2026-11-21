@@ -230,7 +230,7 @@ fn zigzag(n: usize) -> String {
 }
 fn bind(p: &mut Project, count: usize, progress: f64) {
     for i in 0..count {
-        let mut n = Node::circle(&format!("extra{i}"), 0., 0., 1.);
+        let mut n = Node::circle(format!("extra{i}"), 0., 0., 1.);
         n.motion_path = Some(MotionPath {
             path: "route".into(),
             progress,

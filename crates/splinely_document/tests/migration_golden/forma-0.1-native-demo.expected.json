@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "name": "Native host-driven model demo",
+  "width": 800.0,
+  "height": 600.0,
+  "nodes": [
+    {
+      "id": "box",
+      "name": "",
+      "boneId": "root",
+      "visible": true,
+      "locked": false,
+      "originalKind": null,
+      "transform": {
+        "x": 0.0,
+        "y": 0.0,
+        "rotation": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0
+      },
+      "style": {
+        "fill": {
+          "r": 0.3137254901960784,
+          "g": 0.5490196078431373,
+          "b": 0.9411764705882353,
+          "a": 1.0
+        },
+        "stroke": null,
+        "strokeWidth": 1.0,
+        "opacity": 1.0
+      },
+      "kind": {
+        "type": "rect",
+        "x": 0.0,
+        "y": 0.0,
+        "width": 10.0,
+        "height": 10.0,
+        "rx": 0.0
+      }
+    }
+  ],
+  "bones": [
+    {
+      "id": "root",
+      "parentId": null,
+      "x": 0.0,
+      "y": 0.0,
+      "rotation": 0.0,
+      "length": 10.0
+    }
+  ],
+  "clips": [
+    {
+      "id": "move",
+      "name": "",
+      "duration": 2.0,
+      "looping": false,
+      "autoplay": true,
+      "blendMode": "weighted",
+      "weight": 1.0,
+      "tracks": [
+        {
+          "nodeId": "root",
+          "property": "x",
+          "keyframes": [
+            {
+              "time": 0.0,
+              "value": {
+                "type": "number",
+                "value": 0.0
+              },
+              "easing": {
+                "type": "linear"
+              }
+            },
+            {
+              "time": 2.0,
+              "value": {
+                "type": "number",
+                "value": 20.0
+              },
+              "easing": {
+                "type": "linear"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "stateMachines": [
+    {
+      "id": "main",
+      "initial": "idle",
+      "states": [
+        {
+          "id": "idle",
+          "onEnter": [],
+          "overrides": []
+        },
+        {
+          "id": "talking",
+          "onEnter": [],
+          "overrides": []
+        }
+      ],
+      "transitions": [
+        {
+          "from": "idle",
+          "to": "talking",
+          "event": {
+            "name": "click",
+            "target": "box"
+          },
+          "guard": null,
+          "actions": [
+            {
+              "type": "blendClip",
+              "clipId": "move",
+              "weight": 0.0,
+              "duration": 1.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variables": {},
+  "audioAssets": [],
+  "audioCues": [],
+  "customJs": "throw new Error('This is inert project data, never executed');",
+  "rawSvg": ""
+}

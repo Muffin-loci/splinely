@@ -19,6 +19,8 @@ pub struct EvaluationContext {
     pub state_fades: BTreeMap<String, StateFade>,
     /// Current (smoothed) follower values by follower ID, added last.
     pub follow: BTreeMap<String, [f64; 2]>,
+    /// Blend-tree playback, weights and sync phases (applied after clips).
+    pub trees: crate::blend_tree::TreeContext,
 }
 #[derive(Clone, Debug)]
 pub struct ClipPlayback {
@@ -85,6 +87,12 @@ impl EvalIndex {
             .get(id)
             .map(|i| TargetRef::Bone(*i))
             .or_else(|| self.nodes.get(id).map(|i| TargetRef::Node(*i)))
+    }
+    pub(crate) fn clip_index(&self, id: &str) -> Option<usize> {
+        self.clips.get(id).copied()
+    }
+    pub(crate) fn clip_targets(&self, clip: usize) -> &[Option<TargetRef>] {
+        &self.clip_tracks[clip]
     }
     fn expect_target(&self, id: &str) -> TargetRef {
         self.target(id).expect("validated animation target")
@@ -309,6 +317,14 @@ impl Project {
             }
         }
         apply_weighted_group(&mut nodes, &mut bones, &group);
+        self.apply_blend_trees(
+            index,
+            &mut nodes,
+            &mut bones,
+            time,
+            &context.variables,
+            &context.trees,
+        )?;
         for o in &context.overrides {
             self.validate_property_at(index.target(&o.node_id), &o.node_id, o.property, &o.value)?;
             apply_override(&mut nodes, &mut bones, index, o);
@@ -344,7 +360,7 @@ fn valid_time(time: f64) -> Result<(), DocumentError> {
         ))
     }
 }
-fn clip_time(clip: &Clip, time: f64) -> f64 {
+pub(crate) fn clip_time(clip: &Clip, time: f64) -> f64 {
     if clip.looping {
         time % clip.duration
     } else {
@@ -413,7 +429,7 @@ impl Track {
         sample_track(self, time)
     }
 }
-fn sample_track(track: &Track, time: f64) -> AnimValue {
+pub(crate) fn sample_track(track: &Track, time: f64) -> AnimValue {
     let keys = &track.keyframes;
     if time <= keys[0].time {
         keys[0].value.clone()
@@ -548,7 +564,12 @@ fn apply_weighted_group(nodes: &mut [Node], bones: &mut [Bone], group: &[Weighte
         set_target(nodes, bones, target, property, value);
     }
 }
-fn get_target(nodes: &[Node], bones: &[Bone], target: TargetRef, property: Property) -> AnimValue {
+pub(crate) fn get_target(
+    nodes: &[Node],
+    bones: &[Bone],
+    target: TargetRef,
+    property: Property,
+) -> AnimValue {
     let node = match target {
         TargetRef::Bone(i) => {
             let bone = &bones[i];
@@ -638,7 +659,7 @@ fn apply_override(nodes: &mut [Node], bones: &mut [Bone], index: &EvalIndex, o: 
         o.value.clone(),
     );
 }
-fn set_target(
+pub(crate) fn set_target(
     nodes: &mut [Node],
     bones: &mut [Bone],
     target: TargetRef,
