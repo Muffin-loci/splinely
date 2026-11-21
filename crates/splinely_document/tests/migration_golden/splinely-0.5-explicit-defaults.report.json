@@ -1,0 +1,53 @@
+{
+  "fromSchemaVersion": 1,
+  "toSchemaVersion": 1,
+  "detectedRevision": "splinely03",
+  "detectedLabel": "Splinely 0.3-0.5",
+  "applied": [
+    {
+      "id": "explicit-defaults",
+      "since": "0.5.0",
+      "description": "optional members written with their default value are omitted",
+      "changes": [
+        {
+          "path": "/followers",
+          "what": "removed member equal to its default",
+          "lossy": false
+        },
+        {
+          "path": "/groups",
+          "what": "removed member equal to its default",
+          "lossy": false
+        },
+        {
+          "path": "/guides",
+          "what": "removed member equal to its default",
+          "lossy": false
+        },
+        {
+          "path": "/nodes/0/motionPath",
+          "what": "removed member equal to its default",
+          "lossy": false
+        },
+        {
+          "path": "/stateMachines/0/states/0/onExit",
+          "what": "removed member equal to its default",
+          "lossy": false
+        },
+        {
+          "path": "/stateMachines/0/transitions/0/blend",
+          "what": "removed member equal to its default",
+          "lossy": false
+        },
+        {
+          "path": "/stateMachines/0/transitions/0/after",
+          "what": "removed member equal to its default",
+          "lossy": false
+        }
+      ]
+    }
+  ],
+  "preservedUnknown": [],
+  "warnings": [],
+  "lossy": false
+}

@@ -17,6 +17,12 @@ pub struct Project {
     /// Two numeric variables drive normalized weights of weighted clips.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub blend_spaces: Vec<BlendSpace>,
+    /// Nested blend graphs (1D/2D blends, additive, masked layers, sync groups).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blend_trees: Vec<crate::blend_tree::BlendTree>,
+    /// Behavior scripts (see `script.rs`): the safe, portable logic language.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub behaviors: Vec<crate::script::Behavior>,
     pub state_machines: Vec<StateMachine>,
     pub variables: BTreeMap<String, serde_json::Value>,
     pub audio_assets: Vec<AudioAsset>,
@@ -40,6 +46,11 @@ pub struct Project {
     /// resulting visual document, used to show when the two disagree later.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub svg_import: Option<SvgImportInfo>,
+    /// Inert data kept by `splinely-cli migrate --keep-unknown`: members this
+    /// version does not understand (or retired features), JSON pointer → value.
+    /// Never rendered, executed or interpreted; pointers may go stale after edits.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub preserved: BTreeMap<String, serde_json::Value>,
 }
 
 /// Import baseline (see `Project::source_sync`). Hashes are non-cryptographic
@@ -154,6 +165,8 @@ impl Default for Project {
             bones: vec![],
             clips: vec![],
             blend_spaces: vec![],
+            blend_trees: vec![],
+            behaviors: vec![],
             state_machines: vec![],
             variables: BTreeMap::new(),
             audio_assets: vec![],
@@ -165,6 +178,7 @@ impl Default for Project {
             guides: vec![],
             followers: vec![],
             svg_import: None,
+            preserved: BTreeMap::new(),
         }
     }
 }
