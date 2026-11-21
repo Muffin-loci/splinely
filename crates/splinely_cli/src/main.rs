@@ -298,6 +298,10 @@ enum Command {
         /// the report always goes to stderr (stdout carries the project) unless given here.
         #[arg(long, value_name = "FILE")]
         report: Option<String>,
+        /// Embed raster/SVG images the file references by local path (only files inside
+        /// the SVG's own directory). Without it such references are dropped and reported.
+        #[arg(long)]
+        allow_local_images: bool,
     },
     /// Insert/replace a keyframe (number, colour, gradient or path) on a node or bone.
     Keyframe {
@@ -1204,10 +1208,28 @@ fn run(cli: Cli) -> Result<Value> {
             output,
             strict,
             report: report_path,
+            allow_local_images,
         } => {
             let bytes = read_bytes(&input)?;
             let source = utf8(&bytes, &input)?;
-            let outcome = Project::from_svg_report(source).map_err(|f| {
+            let options = splinely_document::SvgImportOptions {
+                base_dir: (input != "-")
+                    .then(|| {
+                        std::path::Path::new(&input)
+                            .parent()
+                            .map(|p| p.to_path_buf())
+                    })
+                    .flatten()
+                    .map(|p| {
+                        if p.as_os_str().is_empty() {
+                            std::path::PathBuf::from(".")
+                        } else {
+                            p
+                        }
+                    }),
+                allow_local_files: allow_local_images,
+            };
+            let outcome = Project::from_svg_report_with(source, &options).map_err(|f| {
                 let mut e = failure("unsupported_svg", &f.error);
                 e.import_report = Some(f.report.to_json());
                 e

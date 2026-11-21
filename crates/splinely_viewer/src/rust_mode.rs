@@ -334,7 +334,9 @@ pub fn node_json(node: &Node) -> Value {
     // Only the properties the JS runtime animates: width/height/r/font-size/d.
     out["geo"] = match &node.kind {
         NodeKind::Path { d, .. } => json!({ "d": d }),
-        NodeKind::Rect { width, height, .. } => json!({ "width": width, "height": height }),
+        NodeKind::Rect { width, height, .. } | NodeKind::Image { width, height, .. } => {
+            json!({ "width": width, "height": height })
+        }
         NodeKind::Circle { radius, .. } => json!({ "r": radius }),
         NodeKind::Text { font_size, .. } => json!({ "fs": font_size }),
     };

@@ -7,8 +7,9 @@
 //   graphic.destroy();                     // stops the graphic and removes it from the page
 //
 // The SVG is sanitized before it reaches the page: only the elements and attributes the Splinely exporter
-// writes are kept (scripts, styles, foreignObject, links, images, animation elements and event-handler
-// attributes go), references must stay inside the document ('#id'), and url() may only name '#id'. The host
+// writes are kept (scripts, style sheets, foreignObject, links, animation elements and event-handler
+// attributes go), references must stay inside the document ('#id'), url() may only name '#id', images
+// only embed base64 PNG/JPEG/WebP data and inline style only carries mix-blend-mode/mask-type. The host
 // runs the graphic; the file's own runtime copy is not used.
 // Ids are scoped per mount ('splinely<n>-' + id, references rewritten to match), so a graphic cannot take
 // over the page's own ids or aria references; `graphic.idPrefix` names the prefix. Node ids in the runtime
@@ -24,15 +25,21 @@
   const META_NS = 'urn:splinely:metadata';
   // What the exporter writes (svg.rs, gradients, groups, a11y), plus inert shape and paint-server elements.
   const ELEMENTS = new Set(('svg g defs title desc metadata path rect circle ellipse line polyline polygon text tspan ' +
-    'linearGradient radialGradient stop clipPath mask symbol use').split(' '));
+    'linearGradient radialGradient stop clipPath mask symbol use image filter feGaussianBlur feOffset feDropShadow ' +
+    'feFlood feColorMatrix feBlend feComposite feMerge feMergeNode').split(' '));
   const ATTRIBUTES = new Set(('id version viewBox preserveAspectRatio width height x y x1 y1 x2 y2 cx cy r rx ry fx fy ' +
     'd points pathLength transform gradientTransform gradientUnits spreadMethod offset stop-color stop-opacity ' +
     'fill fill-opacity fill-rule stroke stroke-opacity stroke-width stroke-linecap stroke-linejoin stroke-miterlimit ' +
     'stroke-dasharray stroke-dashoffset opacity visibility display clip-path clip-rule clipPathUnits mask maskUnits ' +
     'maskContentUnits paint-order vector-effect font-size font-family font-weight font-style text-anchor ' +
-    'dominant-baseline xml:space role tabindex focusable name schemaVersion href xlink:href').split(' '));
+    'dominant-baseline xml:space role tabindex focusable name schemaVersion href xlink:href filter filterUnits ' +
+    'primitiveUnits in in2 result stdDeviation dx dy flood-color flood-opacity type values mode operator k1 k2 k3 ' +
+    'k4 color-interpolation-filters mask-type').split(' '));
   // Attributes whose value is CSS and may carry url(): only same-document 'url(#id)' references survive.
-  const PAINT = new Set(['fill', 'stroke', 'clip-path', 'mask']);
+  const PAINT = new Set(['fill', 'stroke', 'clip-path', 'mask', 'filter']);
+  // Embedded image assets (validated by the exporter) are the only data an <image> may carry.
+  const IMAGE_DATA = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/]+={0,2}$/;
+  const STYLE = /^\s*(mix-blend-mode|mask-type)\s*:\s*[a-z-]+\s*;?\s*$/;
   const LOCAL_URL = /url\(\s*(['"]?)#[A-Za-z0-9_.:-]+\1\s*\)/gi;
   // Attributes holding id references (space-separated).
   const IDREFS = new Set(['aria-labelledby', 'aria-describedby', 'aria-controls', 'aria-owns', 'aria-flowto',
@@ -40,8 +47,11 @@
   let mounts = 0;
 
   function allowedAttribute(el, name, value) {
-    if (/^on/i.test(name) || name === 'style' || name === 'class') return false;
-    if (name === 'href' || name === 'xlink:href') return /^#[^\s'"()\\]*$/.test(value);
+    if (/^on/i.test(name) || name === 'class') return false;
+    if (name === 'style') return STYLE.test(value);
+    if (name === 'href' || name === 'xlink:href') {
+      return el.localName === 'image' ? IMAGE_DATA.test(value) : /^#[^\s'"()\\]*$/.test(value);
+    }
     if (name === 'xmlns' || name.startsWith('xmlns:') || name.startsWith('data-') || name.startsWith('aria-')) return true;
     if (!ATTRIBUTES.has(name)) return false;
     if (PAINT.has(name) && (value.includes('\\') || /url\(/i.test(value.replace(LOCAL_URL, '')))) return false;
@@ -56,7 +66,10 @@
         if (child.nodeType === 1) {
           const ns = child.namespaceURI;
           // <metadata> holds the project text and the generator element of the Splinely namespace.
-          if (ns === SVG_NS ? ELEMENTS.has(child.localName) : inMetadata && ns === META_NS) walk(child, inMetadata || child.localName === 'metadata');
+          const kept = ns === SVG_NS ? ELEMENTS.has(child.localName) : inMetadata && ns === META_NS;
+          // An image without an embedded picture would load something: it goes entirely.
+          const image = kept && ns === SVG_NS && child.localName === 'image';
+          if (kept && (!image || IMAGE_DATA.test(child.getAttribute('href') || ''))) walk(child, inMetadata || child.localName === 'metadata');
           else el.removeChild(child);
         } else if (child.nodeType !== 3 && child.nodeType !== 4 && child.nodeType !== 8) el.removeChild(child);
         child = next;
@@ -72,7 +85,7 @@
       for (const { name, value } of [...el.attributes]) {
         let next = value;
         if (name === 'id') next = prefix + value;
-        else if (name === 'href' || name === 'xlink:href') next = '#' + prefix + value.slice(1);
+        else if ((name === 'href' || name === 'xlink:href') && value.startsWith('#')) next = '#' + prefix + value.slice(1);
         else if (PAINT.has(name)) next = value.replace(LOCAL_URL, m => m.replace('#', '#' + prefix));
         else if (IDREFS.has(name)) next = value.split(/\s+/).filter(Boolean).map(id => prefix + id).join(' ');
         if (next !== value) el.setAttribute(name, next);

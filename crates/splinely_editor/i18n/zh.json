@@ -891,5 +891,7 @@
  "Datei: {} · {} Bytes · API {}": "文件：{} · {} 字节 · API {}",
  "Hash: {}": "哈希：{}",
  "Wird nur mit ausdrücklicher Freigabe exportiert: splinely-cli export --plugin … --trusted-js. Der Editor führt diesen Code nie aus.": "仅在明确授权时导出：splinely-cli export --plugin … --trusted-js。编辑器从不运行此代码。",
- "Bild": "图像"
+ "Bild": "图像",
+ "Lokale Bilder erlauben und neu importieren": "允许本地图像并重新导入",
+ "Die SVG-Datei verweist auf Bilddateien. Mit Zustimmung werden nur Dateien aus ihrem eigenen Ordner gelesen, geprüft und ins Projekt eingebettet; nichts wird aus dem Netz geladen.": "该 SVG 文件引用了图像文件。经你同意后，只会读取、检查其所在文件夹中的文件并嵌入项目；不会从网络加载任何内容。"
 }

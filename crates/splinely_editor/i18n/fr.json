@@ -891,5 +891,7 @@
  "Datei: {} · {} Bytes · API {}": "Fichier : {} · {} octets · API {}",
  "Hash: {}": "Hash : {}",
  "Wird nur mit ausdrücklicher Freigabe exportiert: splinely-cli export --plugin … --trusted-js. Der Editor führt diesen Code nie aus.": "Exporté uniquement avec autorisation explicite : splinely-cli export --plugin … --trusted-js. L'éditeur n'exécute jamais ce code.",
- "Bild": "Image"
+ "Bild": "Image",
+ "Lokale Bilder erlauben und neu importieren": "Autoriser les images locales et réimporter",
+ "Die SVG-Datei verweist auf Bilddateien. Mit Zustimmung werden nur Dateien aus ihrem eigenen Ordner gelesen, geprüft und ins Projekt eingebettet; nichts wird aus dem Netz geladen.": "Le fichier SVG fait référence à des fichiers image. Avec votre accord, seuls les fichiers de son propre dossier sont lus, vérifiés et intégrés au projet ; rien n'est chargé depuis le réseau."
 }
