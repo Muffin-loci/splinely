@@ -157,7 +157,8 @@ impl Editor {
         let ids = self.editable_selection();
         let mut next = base.clone();
         if !ids.is_empty() {
-            match next.translate_nodes(&ids, total.x as f64, total.y as f64) {
+            let pose = self.arrange_pose();
+            match next.translate_nodes_in(&ids, total.x as f64, total.y as f64, &pose) {
                 Ok(()) => self.project = next,
                 Err(error) => self.status = error.to_string(),
             }

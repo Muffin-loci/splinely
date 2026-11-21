@@ -191,3 +191,108 @@ fn bones_workspace_draws_and_joint_pick_selects_without_document_mutation() {
     assert_eq!(e.selected_bone.as_deref(), Some(bone.id.as_str()));
     assert_eq!(e.project, before);
 }
+
+/// Scene transforms of the rig example's nodes while `wave` plays at `t`.
+fn rig_frame(project: &Project, t: f64) -> Vec<Transform> {
+    let context = EvaluationContext {
+        clips: Some(vec![ClipPlayback {
+            clip_id: "wave".into(),
+            time: t,
+        }]),
+        ..Default::default()
+    };
+    project
+        .evaluate_with_context(t, &context)
+        .unwrap()
+        .into_iter()
+        .map(|n| n.transform)
+        .collect()
+}
+
+fn rig_example() -> Editor {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/rig.splinely.json"
+    );
+    let mut e = Editor {
+        project: Project::load_file(path).unwrap(),
+        ..Editor::default()
+    };
+    e.snap_grid = false;
+    e
+}
+
+#[test]
+fn dragging_a_box_selected_rig_while_animated_moves_it_once() {
+    let mut e = rig_example();
+    let before = e.project.clone();
+    let ids: Vec<String> = e.project.nodes.iter().map(|n| n.id.clone()).collect();
+    e.set_selection(ids);
+    // Scrubbed into the clip: the displayed pose is animated.
+    e.preview_animation = true;
+    e.time = 0.5;
+    e.drag_start = Some(e.project.clone());
+    e.drag_by(Vec2::new(20., 0.));
+    e.drag_by(Vec2::new(10., -5.));
+    e.finish_drag();
+    for t in [0., 0.25, 0.5, 1.] {
+        for (a, b) in rig_frame(&before, t).iter().zip(rig_frame(&e.project, t)) {
+            assert!(
+                (b.x - a.x - 30.).abs() < 1e-4 && (b.y - a.y + 5.).abs() < 1e-4,
+                "{a:?} {b:?} at {t}"
+            );
+            assert!((b.rotation - a.rotation).abs() < 1e-6);
+        }
+    }
+    // One undo step restores everything, bones included.
+    assert!(e.history.undo(&mut e.project));
+    assert_eq!(e.project, before);
+}
+
+#[test]
+fn dragging_one_bound_shape_in_an_animated_pose_follows_the_pointer() {
+    let mut e = rig_example();
+    let before = e.project.clone();
+    e.set_selection(vec!["right-forearm-shape".into()]);
+    e.preview_animation = true;
+    e.time = 0.5;
+    e.drag_start = Some(e.project.clone());
+    e.drag_by(Vec2::new(15., 0.));
+    e.finish_drag();
+    assert_eq!(e.project.bones, before.bones);
+    let index = before
+        .nodes
+        .iter()
+        .position(|n| n.id == "right-forearm-shape")
+        .unwrap();
+    let (a, b) = (
+        rig_frame(&before, 0.5)[index],
+        rig_frame(&e.project, 0.5)[index],
+    );
+    assert!(
+        (b.x - a.x - 15.).abs() < 1e-4 && (b.y - a.y).abs() < 1e-4,
+        "{a:?} {b:?}"
+    );
+}
+
+#[test]
+fn rig_selections_scale_uniformly_and_snap_by_the_root() {
+    let mut e = rig_example();
+    let ids: Vec<String> = e.project.nodes.iter().map(|n| n.id.clone()).collect();
+    e.set_selection(ids);
+    let scene = e.evaluate_scene(&EvaluationContext::default());
+    let (_, uniform_only) = e.handle_bounds(&scene).unwrap();
+    assert!(uniform_only);
+    e.snap_grid = true;
+    e.drag_start = Some(e.project.clone());
+    e.drag_by(Vec2::new(3.4, 0.));
+    e.finish_drag();
+    let torso = e.project.bones.iter().find(|b| b.id == "torso").unwrap();
+    assert_eq!((torso.x, torso.y), (320., 250.));
+    let original = rig_example().project;
+    for (a, b) in original.nodes.iter().zip(&e.project.nodes) {
+        if a.bone_id.is_some() {
+            assert_eq!(a.transform, b.transform, "{}", a.id);
+        }
+    }
+}

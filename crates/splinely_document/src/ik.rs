@@ -1,4 +1,356 @@
-use crate::{DocumentError, Project};
+//! Inverse kinematics.
+//!
+//! * `IkConstraint` chains are solved on every evaluation after forward
+//!   kinematics (`solve_posed`), in document order, so animated targets, poles
+//!   and FK keys drive them. The browser runtime implements the same steps.
+//! * `pose_two_bone_ik` / `pose_ik` are authoring-time helpers that bake a pose
+//!   into the base rotations.
+//!
+//! Solver (identical in Rust and JS): the chain's joints and the effector tip
+//! form segments of fixed length (a child's joint offset is rigid in its
+//! parent's frame). Interior joints are first reflected to the bend side of
+//! the line root → target (the pole's side, or `bendPositive`); then up to
+//! `IK_ITERATIONS` FABRIK passes run until the tip is within `1e-9 * (1 +
+//! reach)`. Segment directions become local rotations, which are clamped to
+//! the joint limits; if a limit clamps, `IK_ITERATIONS` CCD passes (tip to
+//! root, clamped) refine. Finally rotations blend from FK by `mix` along the
+//! shortest arc. Unreachable targets stretch the chain straight toward them.
+use crate::{Bone, BonePose, DocumentError, IkConstraint, Project};
+use std::collections::HashMap;
+
+/// FABRIK and CCD pass count (fixed, so results are deterministic).
+pub const IK_ITERATIONS: usize = 32;
+/// Longest IK chain.
+pub const IK_MAX_CHAIN: u32 = 32;
+/// Most IK constraints per project.
+pub const IK_MAX_CONSTRAINTS: usize = 256;
+
+type P = (f64, f64);
+
+fn sub(a: P, b: P) -> P {
+    (a.0 - b.0, a.1 - b.1)
+}
+fn cross(a: P, b: P) -> f64 {
+    a.0 * b.1 - a.1 * b.0
+}
+fn len(a: P) -> f64 {
+    a.0.hypot(a.1)
+}
+fn toward(from: P, to: P, length: f64) -> P {
+    let d = sub(to, from);
+    let l = len(d);
+    if l < 1e-300 {
+        (from.0 + length, from.1)
+    } else {
+        (from.0 + d.0 / l * length, from.1 + d.1 / l * length)
+    }
+}
+fn angle(a: P) -> f64 {
+    a.1.atan2(a.0).to_degrees()
+}
+/// `v` shifted by whole turns to lie within 180° of `reference`.
+pub(crate) fn nearest_turn(v: f64, reference: f64) -> f64 {
+    reference + (v - reference + 180.).rem_euclid(360.) - 180.
+}
+/// Clamp a local rotation to `[min, max]` after moving it to the nearest turn
+/// of the limit centre.
+pub(crate) fn clamp_limit(v: f64, min: f64, max: f64) -> (f64, bool) {
+    let mid = (min + max) / 2.;
+    let w = nearest_turn(v, mid);
+    let c = w.clamp(min, max);
+    (if c == w { v } else { c }, c != w)
+}
+
+/// The chain of `ik`: bone indices from the chain root to the effector bone.
+pub(crate) fn chain_indices(
+    bones: &[Bone],
+    ik: &IkConstraint,
+) -> Result<Vec<usize>, DocumentError> {
+    let index: HashMap<&str, usize> = bones
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (b.id.as_str(), i))
+        .collect();
+    let mut chain = vec![];
+    let mut current = *index
+        .get(ik.bone.as_str())
+        .ok_or_else(|| DocumentError(format!("ik {}: missing bone {}", ik.id, ik.bone)))?;
+    for i in 0..ik.chain {
+        chain.push(current);
+        if i + 1 < ik.chain {
+            current = bones[current]
+                .parent_id
+                .as_deref()
+                .and_then(|p| index.get(p).copied())
+                .ok_or_else(|| {
+                    DocumentError(format!(
+                        "ik {}: chain of {} bones needs more parents above {}",
+                        ik.id, ik.chain, ik.bone
+                    ))
+                })?;
+        }
+    }
+    chain.reverse();
+    Ok(chain)
+}
+
+/// Forward kinematics plus every IK constraint.
+pub(crate) fn solve_posed(
+    bones: &[Bone],
+    constraints: &[IkConstraint],
+) -> Result<Vec<BonePose>, DocumentError> {
+    let mut poses = crate::bones::solve_bones(bones)?;
+    if constraints.is_empty() {
+        return Ok(poses);
+    }
+    let mut local = bones.to_vec();
+    for ik in constraints {
+        if ik.mix <= 0. {
+            continue;
+        }
+        let chain = chain_indices(&local, ik)?;
+        let by_id: HashMap<&str, usize> = poses
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.id.as_str(), i))
+            .collect();
+        let find = |id: &str| {
+            by_id
+                .get(id)
+                .map(|&i| &poses[i])
+                .ok_or_else(|| DocumentError(format!("ik {}: missing bone {id}", ik.id)))
+        };
+        let target = find(&ik.target)?;
+        let target = (target.x, target.y);
+        let pole = match &ik.pole {
+            Some(p) => {
+                let p = find(p)?;
+                Some((p.x, p.y))
+            }
+            None => None,
+        };
+        let world: Vec<&BonePose> = chain.iter().map(|&i| &poses[i]).collect();
+        let parent_angle = world[0].rotation - local[chain[0]].rotation;
+        let limits: Vec<Option<(f64, f64)>> = chain
+            .iter()
+            .map(|&i| {
+                ik.limits
+                    .iter()
+                    .find(|l| l.bone == local[i].id)
+                    .map(|l| (l.min, l.max))
+            })
+            .collect();
+        // Segment i: chain joint i to joint i+1 (or the tip), in bone i's frame.
+        let segments: Vec<P> = (0..chain.len())
+            .map(|k| {
+                let bone = &local[chain[k]];
+                match chain.get(k + 1) {
+                    Some(&child) => (bone.length + local[child].x, local[child].y),
+                    None => (bone.length, 0.),
+                }
+            })
+            .collect();
+        let fk: Vec<f64> = chain.iter().map(|&i| local[i].rotation).collect();
+        let solved = solve_chain(
+            (world[0].x, world[0].y),
+            parent_angle,
+            &segments,
+            &fk,
+            &limits,
+            target,
+            pole,
+            ik.bend_positive,
+        );
+        for (k, &i) in chain.iter().enumerate() {
+            let ik_value = nearest_turn(solved[k], fk[k]);
+            local[i].rotation = fk[k] + ik.mix.min(1.) * (ik_value - fk[k]);
+        }
+        poses = crate::bones::solve_bones(&local)?;
+    }
+    Ok(poses)
+}
+
+/// Structural checks of `Project::ik_constraints`.
+pub(crate) fn validate(project: &Project) -> Result<(), DocumentError> {
+    let fail = |ik: &IkConstraint, m: String| Err(DocumentError(format!("ik {}: {m}", ik.id)));
+    if project.ik_constraints.len() > IK_MAX_CONSTRAINTS {
+        return Err(DocumentError(format!(
+            "at most {IK_MAX_CONSTRAINTS} IK constraints"
+        )));
+    }
+    let by_id: HashMap<&str, &Bone> = project.bones.iter().map(|b| (b.id.as_str(), b)).collect();
+    // Whether `bone` is `ancestor` or below it.
+    let within = |bone: &str, ancestor: &str| {
+        let mut current = by_id.get(bone).copied();
+        for _ in 0..130 {
+            match current {
+                Some(b) if b.id == ancestor => return true,
+                Some(b) => current = b.parent_id.as_deref().and_then(|p| by_id.get(p).copied()),
+                None => return false,
+            }
+        }
+        false
+    };
+    for ik in &project.ik_constraints {
+        if !(1..=IK_MAX_CHAIN).contains(&ik.chain) {
+            return fail(ik, format!("chain must be 1..={IK_MAX_CHAIN} bones"));
+        }
+        let chain = chain_indices(&project.bones, ik)?;
+        let root = &project.bones[chain[0]].id;
+        for (role, id) in [("target", Some(&ik.target)), ("pole", ik.pole.as_ref())] {
+            let Some(id) = id else { continue };
+            if !by_id.contains_key(id.as_str()) {
+                return fail(ik, format!("missing {role} bone {id}"));
+            }
+            if within(id, root) {
+                return fail(ik, format!(
+                    "{role} bone {id} moves with the chain (it is {root} or below it); use a bone outside the chain, e.g. an unbound root"
+                ));
+            }
+        }
+        if !(ik.mix.is_finite() && (0.0..=1.0).contains(&ik.mix)) {
+            return fail(ik, "mix must be within 0..1".into());
+        }
+        let mut seen = std::collections::HashSet::new();
+        for limit in &ik.limits {
+            if !chain.iter().any(|&i| project.bones[i].id == limit.bone) {
+                return fail(ik, format!("limit bone {} is not in the chain", limit.bone));
+            }
+            if !seen.insert(limit.bone.as_str()) {
+                return fail(ik, format!("bone {} limited twice", limit.bone));
+            }
+            if !(limit.min.is_finite()
+                && limit.max.is_finite()
+                && limit.min.abs() <= 1e6
+                && limit.max.abs() <= 1e6
+                && limit.min <= limit.max)
+            {
+                return fail(
+                    ik,
+                    format!(
+                        "limit of {} needs finite min <= max within +/- 1e6",
+                        limit.bone
+                    ),
+                );
+            }
+        }
+    }
+    // Every constraint must solve for the authored rest pose.
+    solve_posed(&project.bones, &project.ik_constraints)?;
+    Ok(())
+}
+
+/// World joint positions and tip of a chain for local rotations `rot`.
+fn chain_points(root: P, parent_angle: f64, segments: &[P], rot: &[f64]) -> Vec<P> {
+    let mut points = vec![root];
+    let mut a = parent_angle;
+    let mut p = root;
+    for (s, r) in segments.iter().zip(rot) {
+        a += r;
+        let (sin, cos) = a.to_radians().sin_cos();
+        p = (p.0 + cos * s.0 - sin * s.1, p.1 + sin * s.0 + cos * s.1);
+        points.push(p);
+    }
+    points
+}
+
+#[allow(clippy::too_many_arguments)]
+fn solve_chain(
+    root: P,
+    parent_angle: f64,
+    segments: &[P],
+    fk: &[f64],
+    limits: &[Option<(f64, f64)>],
+    target: P,
+    pole: Option<P>,
+    bend_positive: bool,
+) -> Vec<f64> {
+    let n = segments.len();
+    let lengths: Vec<f64> = segments.iter().map(|s| len(*s)).collect();
+    let offsets: Vec<f64> = segments.iter().map(|s| angle(*s)).collect();
+    let mut q = chain_points(root, parent_angle, segments, fk);
+    let reach: f64 = lengths.iter().sum();
+    let axis = sub(target, root);
+    // Bend side: the pole's side of root → target, or the authored sign.
+    let mut side = if bend_positive { 1. } else { -1. };
+    if let Some(pole) = pole {
+        let c = cross(axis, sub(pole, root));
+        if c != 0. {
+            side = c.signum();
+        }
+    }
+    if len(axis) >= reach {
+        for k in 0..n {
+            q[k + 1] = toward(q[k], target, lengths[k]);
+        }
+    } else {
+        let axis_len = len(axis).max(1e-300);
+        for k in 1..n {
+            let c = cross(axis, sub(q[k], root));
+            if c * side < 0. {
+                // Reflect across the line root → target.
+                let d = sub(q[k], root);
+                let u = (axis.0 / axis_len, axis.1 / axis_len);
+                let along = d.0 * u.0 + d.1 * u.1;
+                q[k] = (
+                    root.0 + 2. * along * u.0 - d.0,
+                    root.1 + 2. * along * u.1 - d.1,
+                );
+            } else if c.abs() <= 1e-9 * (1. + lengths[k - 1]) {
+                // Straight chain: nudge the joint to the bend side.
+                let normal = (-axis.1 / axis_len * side, axis.0 / axis_len * side);
+                let nudge = 1e-3 * lengths[k - 1].max(1e-9);
+                q[k] = (q[k].0 + normal.0 * nudge, q[k].1 + normal.1 * nudge);
+            }
+        }
+        let tolerance = 1e-9 * (1. + reach);
+        for _ in 0..IK_ITERATIONS {
+            q[n] = target;
+            for k in (0..n).rev() {
+                q[k] = toward(q[k + 1], q[k], lengths[k]);
+            }
+            q[0] = root;
+            for k in 0..n {
+                q[k + 1] = toward(q[k], q[k + 1], lengths[k]);
+            }
+            if len(sub(q[n], target)) <= tolerance {
+                break;
+            }
+        }
+    }
+    let mut rot = Vec::with_capacity(n);
+    let mut previous = parent_angle;
+    for k in 0..n {
+        let world = angle(sub(q[k + 1], q[k])) - offsets[k];
+        let local = nearest_turn(world - previous, fk[k]);
+        rot.push(local);
+        previous += local;
+    }
+    let mut clamped = false;
+    for k in 0..n {
+        if let Some((min, max)) = limits[k] {
+            let (v, c) = clamp_limit(rot[k], min, max);
+            rot[k] = v;
+            clamped |= c;
+        }
+    }
+    if clamped {
+        for _ in 0..IK_ITERATIONS {
+            for k in (0..n).rev() {
+                let points = chain_points(root, parent_angle, segments, &rot);
+                let joint = points[k];
+                let tip = points[n];
+                let delta = nearest_turn(angle(sub(target, joint)) - angle(sub(tip, joint)), 0.);
+                let mut v = rot[k] + delta;
+                if let Some((min, max)) = limits[k] {
+                    v = clamp_limit(v, min, max).0;
+                }
+                rot[k] = v;
+            }
+        }
+    }
+    rot
+}
 
 impl Project {
     /// Authoring-time two-bone IK. Returns a validated pose; runtime uses ordinary

@@ -40,6 +40,80 @@ pub struct Project {
     /// resulting visual document, used to show when the two disagree later.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub svg_import: Option<SvgImportInfo>,
+    /// Inverse-kinematics chains solved after forward kinematics (see `ik.rs`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ik_constraints: Vec<IkConstraint>,
+}
+
+/// An n-bone IK chain: `chain` bones ending at `bone` (the effector, whose
+/// tip reaches for the world root of `target`). Solved every frame after FK,
+/// in document order, by FABRIK with a bend side and CCD refinement for
+/// joint limits. Target and pole are ordinary bones (usually unbound roots),
+/// so they are keyed, overridden and followed like any bone.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IkConstraint {
+    pub id: String,
+    /// Last bone of the chain; its tip is the effector.
+    pub bone: String,
+    /// Number of bones from `bone` up its parents (1..=32).
+    #[serde(default = "default_chain")]
+    pub chain: u32,
+    /// Bone whose world root is the goal.
+    pub target: String,
+    /// Optional bone whose world root the joints bend toward.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pole: Option<String>,
+    /// Without a pole: bend joints to the positive side (clockwise on screen,
+    /// y down) of the line from the chain root to the target.
+    #[serde(default = "default_true")]
+    pub bend_positive: bool,
+    /// 0 = pure FK, 1 = pure IK; rotations are blended along the shortest arc.
+    #[serde(default = "full_strength", skip_serializing_if = "is_one")]
+    pub mix: f64,
+    /// Local rotation limits (degrees, relative to the parent) for chain bones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limits: Vec<JointLimit>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JointLimit {
+    pub bone: String,
+    pub min: f64,
+    pub max: f64,
+}
+
+fn default_chain() -> u32 {
+    2
+}
+fn default_true() -> bool {
+    true
+}
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
+}
+
+/// Linear blend skinning of a path node's points (anchors and handles).
+/// Point `i` is the `i`-th coordinate pair of the node's canonical path data
+/// (absolute `M L Q C Z` commands only). Each scene point is moved by
+/// `sum_b w_b * Pose_b * Bind_b^-1`, weights normalized per point; points with
+/// zero total weight stay rigid. The node's own transform applies before the
+/// deformation, so its stroke and local coordinates stay intact.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Skin {
+    pub bones: Vec<SkinBone>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkinBone {
+    pub bone: String,
+    /// World pose `[x, y, rotation°]` of the bone when the skin was bound.
+    pub bind: [f64; 3],
+    /// One weight in [0, 1] per path point.
+    pub weights: Vec<f64>,
 }
 
 /// Import baseline (see `Project::source_sync`). Hashes are non-cryptographic
@@ -165,6 +239,7 @@ impl Default for Project {
             guides: vec![],
             followers: vec![],
             svg_import: None,
+            ik_constraints: vec![],
         }
     }
 }
@@ -198,6 +273,9 @@ pub struct Node {
     /// (see `accessibility.rs`); omitted when empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub a11y: Option<NodeA11y>,
+    /// Weighted multi-bone deformation of a path (exclusive with `bone_id`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skin: Option<Skin>,
     #[serde(default)]
     pub transform: Transform,
     #[serde(default)]
@@ -256,6 +334,7 @@ impl Node {
             gradient: None,
             motion_path: None,
             a11y: None,
+            skin: None,
             transform: Transform::default(),
             style: Style::default(),
             kind,

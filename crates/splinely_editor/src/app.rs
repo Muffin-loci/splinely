@@ -1070,6 +1070,10 @@ impl Editor {
             }
         }
     }
+    /// The pose arrange edits measure in: the frame the canvas shows.
+    pub(super) fn arrange_pose(&self) -> ArrangePose {
+        ArrangePose::at(self.time, self.preview_context())
+    }
     fn preview_context(&self) -> EvaluationContext {
         let mut context = EvaluationContext {
             states: self
@@ -1725,16 +1729,15 @@ impl Editor {
         self.guides.clear();
         if let Some(before) = self.drag_start.take() {
             if self.snap_grid {
+                // Snap scene positions (a whole rig by its root bone), never
+                // bone-local offsets, so bindings stay intact.
                 let grid = self.settings.grid_size;
                 let ids = self.editable_selection();
-                for node in self
-                    .project
-                    .nodes
-                    .iter_mut()
-                    .filter(|n| ids.contains(&n.id))
-                {
-                    node.transform.x = (node.transform.x / grid).round() * grid;
-                    node.transform.y = (node.transform.y / grid).round() * grid;
+                let pose = self.arrange_pose();
+                if !ids.is_empty() {
+                    if let Err(error) = self.project.snap_nodes_to_grid_in(&ids, grid, &pose) {
+                        self.status = error.to_string();
+                    }
                 }
             }
             let after = self.project.clone();
