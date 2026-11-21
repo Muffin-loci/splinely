@@ -152,9 +152,14 @@ impl Project {
         let canonical =
             serde_json::to_value(&project).map_err(|e| fail("serialization_error", &e))?;
         json_loading::check_preserved_coded(&value, &canonical, "")?;
-        project
-            .validate()
-            .map_err(|e| fail("validation_error", &e))?;
+        project.validate().map_err(|e| {
+            let code = if e.0.starts_with("resource quota exceeded") {
+                "quota_exceeded"
+            } else {
+                "validation_error"
+            };
+            fail(code, &e)
+        })?;
         Ok(project)
     }
     pub fn to_json(&self) -> Result<String, DocumentError> {

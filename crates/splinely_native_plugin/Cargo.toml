@@ -1,0 +1,14 @@
+[package]
+name = "splinely_native_plugin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Opt-in loader for compiled Splinely plugins (stable C ABI, hash pinning, explicit consent)"
+
+[dependencies]
+splinely_document.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+libloading = "0.8"
+tempfile = "3"

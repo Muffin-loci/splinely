@@ -13,6 +13,18 @@ struct Context {
     clip_weights: BTreeMap<String, f64>,
     variables: BTreeMap<String, Value>,
     overrides: Vec<PropertyOverride>,
+    /// Blend-tree playback (null = autoplay trees at --time).
+    trees: Option<Vec<TreePlayback>>,
+    tree_weights: BTreeMap<String, f64>,
+    /// Normalized sync phases keyed "TREE/GROUP".
+    sync_phases: BTreeMap<String, f64>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TreePlayback {
+    tree_id: String,
+    time: f64,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -71,6 +83,18 @@ pub fn run(input: &str, time: f64, context: Option<&str>) -> Result<Value> {
             clip_weights: parsed.clip_weights,
             variables: parsed.variables,
             overrides: parsed.overrides,
+            trees: splinely_document::TreeContext {
+                trees: parsed.trees.map(|t| {
+                    t.into_iter()
+                        .map(|t| splinely_document::TreePlayback {
+                            tree_id: t.tree_id,
+                            time: t.time,
+                        })
+                        .collect()
+                }),
+                weights: parsed.tree_weights,
+                phases: parsed.sync_phases,
+            },
             ..Default::default()
         }
     } else {

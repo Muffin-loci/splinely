@@ -2,7 +2,7 @@
   "fromSchemaVersion": 1,
   "toSchemaVersion": 1,
   "detectedRevision": "splinely02",
-  "detectedLabel": "Splinely 0.2",
+  "detectedLabel": "Splinely 0.2 or older (speech)",
   "applied": [
     {
       "id": "speech-removed",

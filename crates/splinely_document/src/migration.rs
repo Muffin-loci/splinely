@@ -33,8 +33,8 @@ pub enum Revision {
 impl Revision {
     pub fn label(self) -> &'static str {
         match self {
-            Revision::Forma01 => "Forma 0.1",
-            Revision::Splinely02 => "Splinely 0.2",
+            Revision::Forma01 => "Forma 0.1 (forma script global)",
+            Revision::Splinely02 => "Splinely 0.2 or older (speech)",
             Revision::Splinely03 => "Splinely 0.3-0.5",
             Revision::Current => "Splinely 0.6 (current)",
         }
