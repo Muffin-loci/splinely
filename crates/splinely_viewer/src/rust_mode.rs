@@ -162,6 +162,12 @@ impl RustSession {
                     }
                 }
                 HostAction::Event { .. } => {}
+                // Behavior-script problems; the first few are shown, the rest counted.
+                HostAction::Diagnostic { message } => {
+                    if self.notes.len() < 32 {
+                        self.notes.push(format!("Behavior: {message}"));
+                    }
+                }
             }
         }
         self.latest = response.frame.nodes;

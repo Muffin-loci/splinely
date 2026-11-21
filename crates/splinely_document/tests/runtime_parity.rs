@@ -8,7 +8,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 fn fixtures() -> &'static Path {
-    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../runtime/tests/fixtures"))
+    Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../runtime/tests/fixtures"
+    ))
 }
 
 fn golden(name: &str, value: &Value) {
@@ -19,12 +22,18 @@ fn golden(name: &str, value: &Value) {
         return;
     }
     let expected = std::fs::read_to_string(&path).expect("run with SPLINELY_UPDATE_GOLDEN=1");
-    assert_eq!(expected, text, "{name} is stale; regenerate with SPLINELY_UPDATE_GOLDEN=1");
+    assert_eq!(
+        expected, text,
+        "{name} is stale; regenerate with SPLINELY_UPDATE_GOLDEN=1"
+    );
 }
 
 #[test]
 fn blend_tree_expected_poses() {
-    let project = Project::from_json(include_str!("../../../runtime/tests/fixtures/blend-trees.json")).unwrap();
+    let project = Project::from_json(include_str!(
+        "../../../runtime/tests/fixtures/blend-trees.json"
+    ))
+    .unwrap();
     let cases = [
         (0.75, json!({})),
         (0.3, json!({"speed": 0.25})),
@@ -66,8 +75,12 @@ fn trigger(text: &str) -> Trigger {
 
 #[test]
 fn behavior_expected_outcomes() {
-    let cases: Value = serde_json::from_str(include_str!("../../../runtime/tests/fixtures/behaviors.cases.json")).unwrap();
-    let variables: BTreeMap<String, Value> = serde_json::from_value(cases["variables"].clone()).unwrap();
+    let cases: Value = serde_json::from_str(include_str!(
+        "../../../runtime/tests/fixtures/behaviors.cases.json"
+    ))
+    .unwrap();
+    let variables: BTreeMap<String, Value> =
+        serde_json::from_value(cases["variables"].clone()).unwrap();
     let states: BTreeMap<String, String> = serde_json::from_value(cases["states"].clone()).unwrap();
     let mut out = vec![];
     for case in cases["cases"].as_array().unwrap() {
@@ -82,8 +95,11 @@ fn behavior_expected_outcomes() {
                     time: 2.0,
                     pointer: None,
                 };
-                let budget = case["budget"].as_u64().map_or(SCRIPT_STEPS_PER_RUN, |b| b as u32);
-                let outcome = program.run(&trigger(case["trigger"].as_str().unwrap()), &env, budget);
+                let budget = case["budget"]
+                    .as_u64()
+                    .map_or(SCRIPT_STEPS_PER_RUN, |b| b as u32);
+                let outcome =
+                    program.run(&trigger(case["trigger"].as_str().unwrap()), &env, budget);
                 json!({"name":case["name"],"actions":outcome.actions,"steps":outcome.steps,"error":outcome.error})
             }
         };
@@ -104,7 +120,11 @@ fn javascript_limits_mirror_the_rust_table() {
     let rust = serde_json::to_value(LIMITS).unwrap();
     assert!(mirrored.len() >= 20);
     for (key, value) in mirrored {
-        assert_eq!(rust[&key], json!(value), "LIMITS.{key} differs between Rust and JavaScript");
+        assert_eq!(
+            rust[&key],
+            json!(value),
+            "LIMITS.{key} differs between Rust and JavaScript"
+        );
     }
 }
 

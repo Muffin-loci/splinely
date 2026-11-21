@@ -24,6 +24,20 @@ pub struct ClipStatus {
     #[serde(skip)]
     fade: Option<Fade>,
 }
+/// Live state of one blend tree (own clock, integrated sync phases, weight).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TreeStatus {
+    pub id: String,
+    pub time: f64,
+    pub active: bool,
+    pub playing: bool,
+    pub weight: f64,
+    /// Normalized phase per sync group.
+    pub phases: BTreeMap<String, f64>,
+    #[serde(skip)]
+    fade: Option<Fade>,
+}
 #[derive(Clone, Debug)]
 struct Fade {
     from: f64,
@@ -60,6 +74,10 @@ pub enum HostAction {
         id: String,
         data: Value,
     },
+    /// A nonfatal problem (behavior script errors); the request still succeeded.
+    Diagnostic {
+        message: String,
+    },
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,6 +89,9 @@ pub struct Frame {
     pub clips: Vec<ClipStatus>,
     pub nodes: Vec<Node>,
     pub bones: Vec<BonePose>,
+    /// Blend trees (omitted when the project has none).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub trees: Vec<TreeStatus>,
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -143,6 +164,28 @@ pub enum Request {
     },
     /// The pointer left the scene; followers return to rest.
     PointerLeave,
+    PlayTree {
+        tree_id: String,
+    },
+    PauseTree {
+        tree_id: String,
+    },
+    StopTree {
+        tree_id: String,
+    },
+    SeekTree {
+        tree_id: String,
+        time: f64,
+    },
+    SetTreeWeight {
+        tree_id: String,
+        weight: f64,
+    },
+    FadeTree {
+        tree_id: String,
+        weight: f64,
+        duration: f64,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -184,6 +227,13 @@ pub struct Runtime {
     follow: BTreeMap<String, [f64; 2]>,
     /// Seconds each machine has spent in its current state (timer transitions).
     state_elapsed: Vec<f64>,
+    trees: Vec<TreeStatus>,
+    /// Compiled behavior scripts (shared, immutable) and which are disabled.
+    behaviors: Arc<Vec<(String, splinely_document::script::Program)>>,
+    behavior_disabled: Vec<bool>,
+    behavior_frames: bool,
+    /// Seconds since the runtime started (`time` in scripts).
+    scene_time: f64,
 }
 fn error(message: impl Into<String>) -> DocumentError {
     DocumentError(message.into())
@@ -248,8 +298,31 @@ impl Runtime {
             pointer: None,
             follow: BTreeMap::new(),
             state_elapsed: vec![],
+            trees: vec![],
+            behaviors: Arc::new(vec![]),
+            behavior_disabled: vec![],
+            behavior_frames: false,
+            scene_time: 0.0,
         };
         runtime.state_elapsed = vec![0.0; runtime.machines.len()];
+        runtime.trees = runtime
+            .project
+            .blend_trees
+            .iter()
+            .map(|t| TreeStatus {
+                id: t.id.clone(),
+                time: 0.0,
+                active: t.autoplay,
+                playing: t.autoplay,
+                weight: t.weight,
+                phases: BTreeMap::new(),
+                fade: None,
+            })
+            .collect();
+        let behaviors = runtime.project.compile_behaviors()?;
+        runtime.behavior_frames = behaviors.iter().any(|(_, p)| p.has_frame_rules());
+        runtime.behavior_disabled = vec![false; behaviors.len()];
+        runtime.behaviors = Arc::new(behaviors);
         // All entries run in machine order before emitted events are dispatched.
         for index in 0..runtime.machines.len() {
             let actions = std::mem::take(&mut runtime.machines[index].initial_actions);
@@ -257,6 +330,8 @@ impl Runtime {
                 runtime.apply_action(action)?;
             }
         }
+        runtime.drain_events()?;
+        runtime.run_behaviors(&splinely_document::script::Trigger::Start, 0.0)?;
         runtime.drain_events()?;
         runtime.evaluate()?;
         Ok(runtime)
@@ -302,6 +377,32 @@ impl Runtime {
                 .collect(),
             follow: self.follow.clone(),
             variables: self.variables.clone(),
+            trees: TreeContext {
+                trees: Some(
+                    self.trees
+                        .iter()
+                        .filter(|t| t.active)
+                        .map(|t| TreePlayback {
+                            tree_id: t.id.clone(),
+                            time: t.time,
+                        })
+                        .collect(),
+                ),
+                weights: self
+                    .trees
+                    .iter()
+                    .map(|t| (t.id.clone(), t.weight))
+                    .collect(),
+                phases: self
+                    .trees
+                    .iter()
+                    .flat_map(|t| {
+                        t.phases
+                            .iter()
+                            .map(move |(g, p)| (format!("{}/{g}", t.id), *p))
+                    })
+                    .collect(),
+            },
         };
         let (nodes, bones) = self
             .project
@@ -314,6 +415,7 @@ impl Runtime {
             clips: self.clips.clone(),
             nodes,
             bones,
+            trees: self.trees.clone(),
         })
     }
     /// Atomic request: validation, queue/segment exhaustion or evaluation errors roll back.
@@ -369,6 +471,15 @@ impl Runtime {
             self.output(HostAction::Event {
                 event: event.clone(),
             })?;
+            if !self.behaviors.is_empty() {
+                self.run_behaviors(
+                    &splinely_document::script::Trigger::Event {
+                        name: event.name.clone(),
+                        target: event.target.clone(),
+                    },
+                    0.0,
+                )?;
+            }
             for index in 0..self.machines.len() {
                 // A machine with no matching transition would only return
                 // nothing, so skip it (and the variable-snapshot clone).
@@ -736,6 +847,162 @@ impl Runtime {
                 self.pointer = Some([x, y]);
             }
             Request::PointerLeave => self.pointer = None,
+            Request::PlayTree { tree_id } => {
+                let t = self.tree_index(&tree_id)?;
+                self.trees[t].playing = true;
+                self.trees[t].active = true;
+            }
+            Request::PauseTree { tree_id } => {
+                let t = self.tree_index(&tree_id)?;
+                self.trees[t].playing = false;
+            }
+            Request::StopTree { tree_id } => {
+                let t = self.tree_index(&tree_id)?;
+                let tree = &mut self.trees[t];
+                tree.playing = false;
+                tree.active = false;
+                tree.time = 0.0;
+                tree.phases.clear();
+                tree.fade = None;
+            }
+            Request::SeekTree { tree_id, time } => {
+                time_valid(time)?;
+                let t = self.tree_index(&tree_id)?;
+                let lengths = splinely_document::blend_tree::sync_group_durations_indexed(
+                    &self.project,
+                    &self.index,
+                    &self.project.blend_trees[t],
+                    &self.variables,
+                );
+                let tree = &mut self.trees[t];
+                tree.time = time;
+                tree.active = true;
+                tree.phases = lengths
+                    .into_iter()
+                    .map(|(g, length)| (g, (time / length).fract()))
+                    .collect();
+            }
+            Request::SetTreeWeight { tree_id, weight } => {
+                weight_valid(weight)?;
+                let t = self.tree_index(&tree_id)?;
+                self.trees[t].weight = weight;
+                self.trees[t].fade = None;
+            }
+            Request::FadeTree {
+                tree_id,
+                weight,
+                duration,
+            } => {
+                weight_valid(weight)?;
+                time_valid(duration)?;
+                let t = self.tree_index(&tree_id)?;
+                let tree = &mut self.trees[t];
+                tree.fade = if duration == 0.0 {
+                    tree.weight = weight;
+                    None
+                } else {
+                    Some(Fade {
+                        from: tree.weight,
+                        to: weight,
+                        duration,
+                        elapsed: 0.0,
+                    })
+                };
+            }
+        }
+        Ok(())
+    }
+    fn tree_index(&self, id: &str) -> Result<usize> {
+        self.trees
+            .iter()
+            .position(|t| t.id == id)
+            .ok_or_else(|| error(format!("unknown blend tree {id}")))
+    }
+    /// Advance tree clocks, sync phases (integrated with the current weights)
+    /// and tree weight fades.
+    fn advance_trees(&mut self, step: f64) {
+        for (i, tree) in self.trees.iter_mut().enumerate() {
+            if let Some(f) = &mut tree.fade {
+                f.elapsed += step.min(f.duration - f.elapsed);
+                tree.weight =
+                    f.from * (1.0 - f.elapsed / f.duration) + f.to * (f.elapsed / f.duration);
+                if f.elapsed >= f.duration {
+                    tree.weight = f.to;
+                    tree.fade = None;
+                }
+            }
+            if !(tree.playing && self.running) || step == 0.0 {
+                continue;
+            }
+            tree.time += step;
+            let lengths = splinely_document::blend_tree::sync_group_durations_indexed(
+                &self.project,
+                &self.index,
+                &self.project.blend_trees[i],
+                &self.variables,
+            );
+            for (group, length) in lengths {
+                let phase = tree.phases.entry(group).or_insert(0.0);
+                *phase = (*phase + step / length).rem_euclid(1.0);
+            }
+        }
+    }
+    /// Run matching behavior rules and apply their actions. Errors become
+    /// diagnostics; a script over its budget is disabled.
+    fn run_behaviors(
+        &mut self,
+        trigger: &splinely_document::script::Trigger,
+        dt: f64,
+    ) -> Result<()> {
+        use splinely_document::script::{ScriptEnv, SCRIPT_STEPS_PER_FRAME};
+        if self.behaviors.is_empty() {
+            return Ok(());
+        }
+        let states: BTreeMap<String, String> = self
+            .machines
+            .iter()
+            .map(|m| (m.machine_id.clone(), m.current_state.clone()))
+            .collect();
+        let behaviors = Arc::clone(&self.behaviors);
+        let mut used = 0u32;
+        for (i, (id, program)) in behaviors.iter().enumerate() {
+            if self.behavior_disabled[i] {
+                continue;
+            }
+            let left = SCRIPT_STEPS_PER_FRAME.saturating_sub(used);
+            if left == 0 {
+                self.behavior_disabled[i] = true;
+                self.output(HostAction::Diagnostic {
+                    message: format!(
+                        "behavior {id} stopped: script step budget per frame exceeded"
+                    ),
+                })?;
+                continue;
+            }
+            let env = ScriptEnv {
+                variables: &self.variables,
+                states: &states,
+                dt,
+                time: self.scene_time,
+                pointer: self.pointer,
+            };
+            let outcome = program.run(trigger, &env, left);
+            used += outcome.steps;
+            for action in outcome.actions {
+                if let Err(e) = self.apply_action(action) {
+                    self.output(HostAction::Diagnostic {
+                        message: format!("behavior {id}: {e}"),
+                    })?;
+                }
+            }
+            if let Some(message) = outcome.error {
+                if message.contains("budget") {
+                    self.behavior_disabled[i] = true;
+                }
+                self.output(HostAction::Diagnostic {
+                    message: format!("behavior {id}: {message}"),
+                })?;
+            }
         }
         Ok(())
     }
@@ -803,6 +1070,11 @@ impl Runtime {
     }
     fn advance(&mut self, delta: f64) -> Result<()> {
         time_valid(delta)?;
+        self.scene_time += delta;
+        if self.behavior_frames {
+            self.run_behaviors(&splinely_document::script::Trigger::Frame, delta)?;
+            self.drain_events()?;
+        }
         let endpoint = if self.running {
             self.time + delta
         } else {
@@ -856,6 +1128,7 @@ impl Runtime {
                 }
             }
             self.advance_blends(step);
+            self.advance_trees(step);
             self.fire_timers()?;
             // Fades advance even on paused or ended clips and while timeline is paused.
             for c in &mut self.clips {
