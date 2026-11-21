@@ -261,9 +261,10 @@ impl Editor {
         if ids.is_empty() {
             return;
         }
-        if let Err(error) = self
-            .project
-            .translate_nodes(&ids, delta.x as f64, delta.y as f64)
+        let pose = self.arrange_pose();
+        if let Err(error) =
+            self.project
+                .translate_nodes_in(&ids, delta.x as f64, delta.y as f64, &pose)
         {
             self.status = error.to_string();
         }
@@ -332,11 +333,13 @@ impl Editor {
             }
             return;
         }
+        let pose = self.arrange_pose();
         if let ArrangeOp::SetBounds(target, proportional) = op {
             let mut next = self.project.clone();
-            let result = next.bounds_of(&ids).and_then(|b| {
+            let carries_rig = next.selection_carries_rig(&ids);
+            let result = next.bounds_of_in(&ids, &pose).and_then(|b| {
                 let (mut sx, mut sy) = (target[2] / b[2].max(1e-9), target[3] / b[3].max(1e-9));
-                if proportional {
+                if proportional || carries_rig {
                     // The field that changed wins.
                     let s = if (sx - 1.).abs() >= (sy - 1.).abs() {
                         sx
@@ -346,9 +349,9 @@ impl Editor {
                     (sx, sy) = (s, s);
                 }
                 if (sx - 1.).abs() > 1e-12 || (sy - 1.).abs() > 1e-12 {
-                    next.scale_nodes(&ids, sx, sy, (b[0], b[1]))?;
+                    next.scale_nodes_in(&ids, sx, sy, (b[0], b[1]), &pose)?;
                 }
-                next.translate_nodes(&ids, target[0] - b[0], target[1] - b[1])
+                next.translate_nodes_in(&ids, target[0] - b[0], target[1] - b[1], &pose)
             });
             match result {
                 Ok(()) => self.commit(next),
@@ -358,9 +361,11 @@ impl Editor {
         }
         let mut next = self.project.clone();
         let result = match &op {
-            ArrangeOp::Align(edge) => next.align_nodes(&ids, *edge, AlignTarget::Selection),
-            ArrangeOp::Distribute(axis) => next.distribute_nodes(&ids, *axis),
-            ArrangeOp::Flip(axis) => next.flip_nodes(&ids, *axis),
+            ArrangeOp::Align(edge) => {
+                next.align_nodes_in(&ids, *edge, AlignTarget::Selection, &pose)
+            }
+            ArrangeOp::Distribute(axis) => next.distribute_nodes_in(&ids, *axis, &pose),
+            ArrangeOp::Flip(axis) => next.flip_nodes_in(&ids, *axis, &pose),
             ArrangeOp::Stack(stack) => next.restack_nodes(&ids, *stack),
             ArrangeOp::Group => next.group_nodes(&ids, None).map(|_| ()),
             ArrangeOp::Ungroup => next.ungroup_nodes(&ids),

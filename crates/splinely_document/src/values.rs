@@ -5,12 +5,12 @@ use crate::*;
 
 /// One token of SVG path data.
 #[derive(Clone, Debug, PartialEq)]
-enum Token {
+pub(crate) enum Token {
     Command(char),
     Number(f64),
 }
 
-fn tokenize(d: &str) -> Option<Vec<Token>> {
+pub(crate) fn tokenize(d: &str) -> Option<Vec<Token>> {
     let mut tokens = vec![];
     let bytes = d.as_bytes();
     let mut i = 0;
@@ -76,7 +76,7 @@ fn path_numbers(d: &str) -> Vec<f64> {
         .collect()
 }
 
-fn rebuild_path(template: &str, numbers: &[f64]) -> String {
+pub(crate) fn rebuild_path(template: &str, numbers: &[f64]) -> String {
     let mut out = String::new();
     let mut next = numbers.iter();
     for token in tokenize(template).unwrap_or_default() {

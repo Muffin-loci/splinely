@@ -142,7 +142,8 @@ impl Project {
                         .map(|n| n.id.as_str()),
                 )
                 .chain(self.groups.iter().map(|g| g.id.as_str()))
-                .chain(self.followers.iter().map(|f| f.id.as_str())),
+                .chain(self.followers.iter().map(|f| f.id.as_str()))
+                .chain(self.ik_constraints.iter().map(|f| f.id.as_str())),
             "project",
         )?;
         let index = Index::new(self);
@@ -184,6 +185,8 @@ impl Project {
         }
         let poses = crate::bones::solve_bones(&self.bones)?;
         crate::bones::check_attachments(&self.nodes, &poses)?;
+        crate::ik::validate(self)?;
+        crate::skin::validate(self)?;
         crate::motion::validate(self, &index.nodes)?;
         for n in &self.nodes {
             if let Some(original) = &n.original_kind {

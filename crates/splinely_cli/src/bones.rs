@@ -1,7 +1,7 @@
 use crate::{failure, load, project_value, save_project, validated, Result};
 use clap::{Subcommand, ValueEnum};
 use serde_json::{json, Value};
-use splinely_document::{Node, Project};
+use splinely_document::{IkConstraint, JointLimit, Node, Project, SKIN_DEFAULT_FALLOFF};
 
 // Clap must not silently round integer tokens before model validation sees them.
 pub fn number(source: &str) -> std::result::Result<f64, String> {
@@ -31,8 +31,170 @@ impl BoneProperty {
     }
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Bend {
+    Positive,
+    Negative,
+}
+
+fn limit(source: &str) -> std::result::Result<JointLimit, String> {
+    let parts: Vec<&str> = source.split(':').collect();
+    let [bone, min, max] = parts[..] else {
+        return Err("expected BONE:MIN:MAX (degrees)".into());
+    };
+    Ok(JointLimit {
+        bone: bone.into(),
+        min: number(min)?,
+        max: number(max)?,
+    })
+}
+
+#[derive(Subcommand)]
+pub enum IkCommand {
+    /// Add (or replace) an IK chain solved every frame: CHAIN bones ending at
+    /// --bone reach for the root of --target.
+    Add {
+        input: String,
+        #[arg(long)]
+        id: String,
+        /// Last bone of the chain (its tip reaches the target).
+        #[arg(long)]
+        bone: String,
+        #[arg(long, default_value = "2")]
+        chain: u32,
+        /// Bone whose root is the goal (usually an unbound root bone).
+        #[arg(long)]
+        target: String,
+        /// Bone whose root the joints bend toward.
+        #[arg(long)]
+        pole: Option<String>,
+        #[arg(long, value_enum, default_value = "positive")]
+        bend: Bend,
+        #[arg(long, default_value = "1", value_parser = number)]
+        mix: f64,
+        /// Joint limit BONE:MIN:MAX in local degrees (repeatable).
+        #[arg(long = "limit", value_parser = limit, allow_hyphen_values = true)]
+        limits: Vec<JointLimit>,
+        #[arg(long)]
+        output: String,
+    },
+    /// Pin the tip of --bone where it is now: adds an unbound target bone at
+    /// the tip and an IK chain to it, so moving the parents keeps the end fixed.
+    Pin {
+        input: String,
+        #[arg(long)]
+        bone: String,
+        #[arg(long, default_value = "2")]
+        chain: u32,
+        /// Constraint ID (default: BONE-pin).
+        #[arg(long)]
+        id: Option<String>,
+        /// Target bone ID (default: BONE-pin-target).
+        #[arg(long)]
+        target_id: Option<String>,
+        /// Bend direction (default: the way the chain bends now).
+        #[arg(long, value_enum)]
+        bend: Option<Bend>,
+        #[arg(long)]
+        output: String,
+    },
+    /// Remove an IK constraint (its target bone stays).
+    Remove {
+        input: String,
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        output: String,
+    },
+    /// Bake a pose: rotate the chain so the tip of --bone reaches (x, y).
+    Pose {
+        input: String,
+        #[arg(long)]
+        bone: String,
+        #[arg(long, default_value = "2")]
+        chain: u32,
+        #[arg(long, value_parser = number, allow_hyphen_values = true)]
+        x: f64,
+        #[arg(long, value_parser = number, allow_hyphen_values = true)]
+        y: f64,
+        #[arg(long, value_enum, default_value = "positive")]
+        bend: Bend,
+        #[arg(long)]
+        output: String,
+    },
+    /// List IK constraints with their chains and solved effector positions.
+    List { input: String },
+}
+
 #[derive(Subcommand)]
 pub enum BoneCommand {
+    /// IK chains: add, pin, remove, pose, list.
+    Ik {
+        #[command(subcommand)]
+        command: IkCommand,
+    },
+    /// Skin a path (rects/circles are converted) to several bones with
+    /// automatic inverse-distance weights (linear blend skinning).
+    Skin {
+        input: String,
+        #[arg(long)]
+        node: String,
+        /// Comma-separated bone IDs.
+        #[arg(long, value_delimiter = ',')]
+        bones: Vec<String>,
+        /// Exponent of the 1/distance^falloff weighting (0..16).
+        #[arg(long, default_value_t = SKIN_DEFAULT_FALLOFF, value_parser = number)]
+        falloff: f64,
+        #[arg(long)]
+        output: String,
+    },
+    /// Remove a node's skin (the path keeps its rest shape).
+    Unskin {
+        input: String,
+        #[arg(long)]
+        node: String,
+        #[arg(long)]
+        output: String,
+    },
+    /// Set one path point's weight for a bone; other weights rescale to 1.
+    Weight {
+        input: String,
+        #[arg(long)]
+        node: String,
+        #[arg(long)]
+        point: usize,
+        #[arg(long)]
+        bone: String,
+        #[arg(long, value_parser = number)]
+        weight: f64,
+        #[arg(long)]
+        output: String,
+    },
+    /// Weight brush: add --amount (negative subtracts) to a bone's weight of
+    /// all points within --radius of (x, y) in the rest pose.
+    Paint {
+        input: String,
+        #[arg(long)]
+        node: String,
+        #[arg(long)]
+        bone: String,
+        #[arg(long, value_parser = number, allow_hyphen_values = true)]
+        x: f64,
+        #[arg(long, value_parser = number, allow_hyphen_values = true)]
+        y: f64,
+        #[arg(long, value_parser = number)]
+        radius: f64,
+        #[arg(long, default_value = "0.5", value_parser = number, allow_hyphen_values = true)]
+        amount: f64,
+        #[arg(long)]
+        output: String,
+    },
+    /// Print a skinned node's points (rest scene position) and weights.
+    Weights {
+        input: String,
+        #[arg(long)]
+        node: String,
+    },
     /// Add a root or child bone; child offsets are relative to the parent tip.
     Add {
         input: String,
@@ -124,8 +286,218 @@ fn save(value: Value, output: &str) -> Result<Value> {
     save_project(&validated(value)?, output)
 }
 
+fn doc(e: splinely_document::DocumentError) -> crate::Failure {
+    failure("validation_error", e)
+}
+
+fn tip(project: &Project, bone: &str) -> Result<[f64; 2]> {
+    // Solved tip in the authored pose (runtime IK constraints included).
+    let context = splinely_document::EvaluationContext {
+        clips: Some(vec![]),
+        ..Default::default()
+    };
+    let mut base = project.clone();
+    base.clips.clear();
+    base.state_machines.clear();
+    let pose = base
+        .evaluate_bones(0., &context)
+        .map_err(doc)?
+        .into_iter()
+        .find(|p| p.id == bone)
+        .ok_or_else(|| {
+            crate::assist::not_found("bone", bone, project.bones.iter().map(|b| b.id.as_str()))
+        })?;
+    let (s, c) = pose.rotation.to_radians().sin_cos();
+    Ok([pose.x + c * pose.length, pose.y + s * pose.length])
+}
+
+pub fn run_ik(command: IkCommand) -> Result<Value> {
+    match command {
+        IkCommand::Add {
+            input,
+            id,
+            bone,
+            chain,
+            target,
+            pole,
+            bend,
+            mix,
+            limits,
+            output,
+        } => {
+            let mut p = load(&input)?;
+            p.ik_constraints.retain(|c| c.id != id);
+            p.ik_constraints.push(IkConstraint {
+                id,
+                bone,
+                chain,
+                target,
+                pole,
+                bend_positive: matches!(bend, Bend::Positive),
+                mix,
+                limits,
+            });
+            save_project(&p, &output)
+        }
+        IkCommand::Pin {
+            input,
+            bone,
+            chain,
+            id,
+            target_id,
+            bend,
+            output,
+        } => {
+            let mut p = load(&input)?;
+            let id = id.unwrap_or_else(|| format!("{bone}-pin"));
+            let target = target_id.unwrap_or_else(|| format!("{bone}-pin-target"));
+            p.pin_ik(
+                &bone,
+                chain,
+                &id,
+                &target,
+                bend.map(|b| matches!(b, Bend::Positive)),
+            )
+            .map_err(doc)?;
+            save_project(&p, &output)
+        }
+        IkCommand::Remove { input, id, output } => {
+            let mut p = load(&input)?;
+            let before = p.ik_constraints.len();
+            p.ik_constraints.retain(|c| c.id != id);
+            if p.ik_constraints.len() == before {
+                return Err(crate::assist::not_found(
+                    "IK constraint",
+                    &id,
+                    p.ik_constraints.iter().map(|c| c.id.as_str()),
+                ));
+            }
+            save_project(&p, &output)
+        }
+        IkCommand::Pose {
+            input,
+            bone,
+            chain,
+            x,
+            y,
+            bend,
+            output,
+        } => {
+            let p = load(&input)?;
+            let next = p
+                .pose_ik_chain(&bone, chain, [x, y], matches!(bend, Bend::Positive), None)
+                .map_err(doc)?;
+            save_project(&next, &output)
+        }
+        IkCommand::List { input } => {
+            let p = load(&input)?;
+            let mut list = vec![];
+            for c in &p.ik_constraints {
+                let mut chain = vec![c.bone.clone()];
+                while chain.len() < c.chain as usize {
+                    let parent = p
+                        .bones
+                        .iter()
+                        .find(|b| Some(&b.id) == chain.last())
+                        .and_then(|b| b.parent_id.clone());
+                    match parent {
+                        Some(parent) => chain.push(parent),
+                        None => break,
+                    }
+                }
+                chain.reverse();
+                list.push(json!({
+                    "id": c.id, "chain": chain, "target": c.target, "pole": c.pole,
+                    "bend": if c.bend_positive { "positive" } else { "negative" },
+                    "mix": c.mix, "limits": c.limits, "tip": tip(&p, &c.bone)?,
+                }));
+            }
+            Ok(json!({ "ikConstraints": list }))
+        }
+    }
+}
+
 pub fn run(command: BoneCommand) -> Result<Value> {
     match command {
+        BoneCommand::Ik { command } => run_ik(command),
+        BoneCommand::Skin {
+            input,
+            node,
+            bones,
+            falloff,
+            output,
+        } => {
+            let mut p = load(&input)?;
+            p.skin_node(&node, &bones, falloff).map_err(doc)?;
+            save_project(&p, &output)
+        }
+        BoneCommand::Unskin {
+            input,
+            node,
+            output,
+        } => {
+            let mut p = load(&input)?;
+            p.unskin_node(&node).map_err(doc)?;
+            save_project(&p, &output)
+        }
+        BoneCommand::Weight {
+            input,
+            node,
+            point,
+            bone,
+            weight,
+            output,
+        } => {
+            let mut p = load(&input)?;
+            p.set_skin_weight(&node, point, &bone, weight)
+                .map_err(doc)?;
+            save_project(&p, &output)
+        }
+        BoneCommand::Paint {
+            input,
+            node,
+            bone,
+            x,
+            y,
+            radius,
+            amount,
+            output,
+        } => {
+            let mut p = load(&input)?;
+            let touched = p
+                .paint_skin_weights(&node, &bone, [x, y], radius, amount)
+                .map_err(doc)?;
+            let mut result = save_project(&p, &output)?;
+            result["pointsPainted"] = json!(touched);
+            Ok(result)
+        }
+        BoneCommand::Weights { input, node } => {
+            let p = load(&input)?;
+            let n = p.nodes.iter().find(|n| n.id == node).ok_or_else(|| {
+                crate::assist::not_found("node", &node, p.nodes.iter().map(|n| n.id.as_str()))
+            })?;
+            let skin = n
+                .skin
+                .as_ref()
+                .ok_or_else(|| failure("validation_error", format!("node {node} has no skin")))?;
+            let points = p.skin_rest_points(&node).map_err(doc)?;
+            let rows: Vec<Value> = points
+                .iter()
+                .enumerate()
+                .map(|(i, at)| {
+                    let weights: serde_json::Map<String, Value> = skin
+                        .bones
+                        .iter()
+                        .filter(|b| b.weights[i] > 0.)
+                        .map(|b| (b.bone.clone(), json!(b.weights[i])))
+                        .collect();
+                    json!({ "point": i, "at": at, "weights": weights })
+                })
+                .collect();
+            Ok(
+                json!({ "node": node, "bones": skin.bones.iter().map(|b| json!({"bone": b.bone, "bind": b.bind})).collect::<Vec<_>>(), "points": rows }),
+            )
+        }
         BoneCommand::Add {
             input,
             id,

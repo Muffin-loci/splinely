@@ -304,6 +304,12 @@ impl Project {
                     node.id
                 )));
             }
+            if node.skin.is_some() {
+                return Err(DocumentError(format!(
+                    "group {id}: shape {} is skinned to bones; animate those bones instead",
+                    node.id
+                )));
+            }
             if node.motion_path.is_some() {
                 return Err(DocumentError(format!(
                     "group {id}: shape {} follows a motion path; remove it to animate the group as a whole",

@@ -143,7 +143,7 @@ impl Project {
     ) -> Result<Vec<BonePose>, DocumentError> {
         let index = self.eval_index()?;
         let (_, bones) = self.evaluate_local(&index, time, context)?;
-        crate::bones::solve_bones(&bones)
+        crate::ik::solve_posed(&bones, &self.ik_constraints)
     }
     /// Validate once and build the lookup tables for repeated evaluation.
     pub fn eval_index(&self) -> Result<EvalIndex, DocumentError> {
@@ -162,8 +162,9 @@ impl Project {
     ) -> Result<(Vec<Node>, Vec<BonePose>), DocumentError> {
         index.check(self)?;
         let (mut nodes, bones) = self.evaluate_local(index, time, context)?;
-        let poses = crate::bones::solve_bones(&bones)?;
+        let poses = crate::ik::solve_posed(&bones, &self.ik_constraints)?;
         crate::bones::attach_nodes(&mut nodes, &poses)?;
+        crate::skin::apply_skins(&mut nodes, &poses)?;
         crate::motion::apply(&mut nodes)?;
         Ok((nodes, poses))
     }
@@ -723,11 +724,12 @@ mod reference {
             context: &EvaluationContext,
         ) -> Result<(Vec<Node>, Vec<BonePose>), DocumentError> {
             let (mut nodes, bones) = self.evaluate_local_reference(time, context)?;
-            let poses = crate::bones::solve_bones(&bones)?;
+            let poses = crate::ik::solve_posed(&bones, &self.ik_constraints)?;
             crate::bones::attach_nodes(&mut nodes, &poses)?;
+            crate::skin::apply_skins(&mut nodes, &poses)?;
             crate::motion::apply(&mut nodes)?;
             let (_, bones) = self.evaluate_local_reference(time, context)?;
-            Ok((nodes, crate::bones::solve_bones(&bones)?))
+            Ok((nodes, crate::ik::solve_posed(&bones, &self.ik_constraints)?))
         }
         fn evaluate_local_reference(
             &self,
