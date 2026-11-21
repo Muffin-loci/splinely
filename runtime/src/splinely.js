@@ -1886,7 +1886,10 @@
         const elapsed=Math.max(0,c.time-start);
         if(start<0 || cue.time>=c.duration || length<=elapsed)continue;
         try {
-          const handle=audio.start(asset,{offset:offset+elapsed,volume:cue.volume,duration:length-elapsed,when:audio.context.currentTime+Math.max(0,start-c.time)});
+          // Latency compensation: schedule ahead by the output latency so the cue is heard when its frame shows;
+          // a cue too close to start early starts now (never later than without compensation).
+          const now=audio.context.currentTime,when=Math.max(now,now+Math.max(0,start-c.time)-audioLead());
+          const handle=audio.start(asset,{offset:offset+elapsed,volume:cue.volume,duration:length-elapsed,when});
           c.sources.set(key,handle);
         } catch(e){report(e);}
       }
@@ -1982,8 +1985,18 @@
       const cb={clip:id,time,fn};cb.ref=cb;callbacks.add(cb);return()=>callbacks.delete(cb);
     }
     let context=null, unlocking=null,loopBytes=0;const buffers=new Map(),independent=new Set(),loopBuffers=new Map();
+    // options.audioLatency: 'auto' (default: the context's outputLatency, else baseLatency, capped at 0.25 s),
+    // a number of seconds (0..0.5), or 0 to schedule exactly. Browsers report these values best-effort.
+    const latencyOption=options.audioLatency===undefined?'auto':options.audioLatency;
+    if(latencyOption!=='auto' && !(typeof latencyOption==='number' && latencyOption>=0 && latencyOption<=0.5))throw new Error('audioLatency must be "auto" or 0..0.5 seconds');
+    const reported=k=>{const v=context && Number(context[k]);return Number.isFinite(v) && v>0?v:0;};
+    function audioLead() {
+      if(latencyOption!=='auto')return latencyOption;
+      return Math.min(0.25,reported('outputLatency') || reported('baseLatency'));
+    }
     const audio={
       ready:false,buffers,get context(){return context;},
+      get latency(){return {mode:latencyOption==='auto'?'auto':'fixed',output:reported('outputLatency'),base:reported('baseLatency'),compensation:audioLead()};},
       loopBuffer(c,index,cue){
         const key=c.id+':'+index;if(loopBuffers.has(key))return loopBuffers.get(key);
         const original=buffers.get(cue.assetId || cue.asset);if(!original)throw new Error('Unknown loop audio asset');
@@ -1999,8 +2012,11 @@
       async unlock(){
         ensure();if(unlocking)return unlocking;
         unlocking=(async()=>{
-          const C=env.AudioContext || env.webkitAudioContext;if(!C)throw new Error('Web Audio unavailable');if(!context)context=new C();
+          const C=env.AudioContext || env.webkitAudioContext;if(!C)throw new Error('Web Audio unavailable');if(!context)context=new C({latencyHint:'interactive'});
           await context.resume();
+          // Warm-up: one silent sample opens the output device now, so the first real cue does not pay for it.
+          // A silent constant source (offset 0) for 10 ms; contexts without createConstantSource skip it.
+          if(options.audioWarmup!==false && typeof context.createConstantSource==='function')try{const o=context.createConstantSource();o.offset.value=0;o.connect(context.destination);o.start();o.stop(context.currentTime+0.01);o.onended=()=>{try{o.disconnect();}catch(_){}};}catch(_){}
           for(const a of project.assets) if(!buffers.has(a.id)) {
             const data=a.dataBase64 || a.data;if(a.url || typeof data!=='string' || !/^[a-z\d+/]*={0,2}$/i.test(data) || data.length%4!==0)throw new Error('Asset must contain embedded base64: '+a.id);
             if(data.length>64*1024*1024)throw new Error('Audio asset exceeds 64 MiB encoded limit: '+a.id);
