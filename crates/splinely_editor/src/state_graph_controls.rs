@@ -89,10 +89,11 @@ pub(super) fn guard_ui(ui: &mut egui::Ui, guard: &mut Option<Guard>, project: &P
         .changed()
     {
         *guard = if enabled {
-            project.variables.iter().next().map(|(name, value)| Guard {
-                variable: name.clone(),
-                equals: value.clone(),
-            })
+            project
+                .variables
+                .iter()
+                .next()
+                .map(|(name, value)| Guard::equals(name.clone(), value.clone()))
         } else {
             None
         };
@@ -100,7 +101,12 @@ pub(super) fn guard_ui(ui: &mut egui::Ui, guard: &mut Option<Guard>, project: &P
     if let Some(guard) = guard {
         ui.push_id("guard", |ui| {
             ui.horizontal(|ui| {
-                variable_ui(ui, &mut guard.variable, &mut guard.equals, project);
+                variable_ui(
+                    ui,
+                    &mut guard.variable,
+                    guard.equals.get_or_insert(serde_json::Value::Null),
+                    project,
+                );
             })
         });
     }

@@ -9,6 +9,7 @@ fn vectors_roundtrip_and_animate() {
     assert!(matches!(project.nodes[0].kind, NodeKind::Path { .. }));
     assert_eq!(project.nodes[0].style.fill, Color::rgb(255, 0, 0));
     project.clips.push(Clip {
+        parameter: None,
         audio_cues: vec![],
         id: "move".into(),
         name: "Move".into(),

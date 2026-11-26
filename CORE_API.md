@@ -38,3 +38,14 @@ Root SVG has `data-splinely-version="1"`; metadata textContent is parseable JSON
 
 ## Scope and limitations
 Schema 1 only; newer versions are rejected, older schema-1 revisions (Forma 0.1, Splinely 0.2–0.5) migrate (see Migrations). Rect/circle/text/path/image nodes, groups (`Project::groups`) and mattes. `Project::from_svg(source: &str) -> Result<Project, DocumentError>` imports arbitrary SVG with a report (bounded, hostile input refused as a whole), retaining the original SVG as data; what has no equivalent is approximated or dropped and reported, never silently flattened. Raw SVG is never executed or injected into export. Rust evaluation does not execute JS, audio, or state side effects; state actions are returned for host processing. Weighted clip blending is additive schema-v1 support as frozen in `BLENDING_SPEC.md`; it is not delta/additive-pose blending. Core is stateless: hosts synchronize fades into `EvaluationContext.clip_weights`; fade clocks, interruption/paused behavior, and audio scheduling are host responsibilities. Variables are scalar JSON values (null/bool/number/string); guards and assignments must match declared types. Cubic-bezier control coordinates are restricted to 0..1 (no overshoot); colors interpolate componentwise sRGB, not perceptually. XML-forbidden characters in rendered text/title or runtime source fail export; raw/source strings in JSON remain preserved. Runtime embedding is intended for XML SVG, not arbitrary HTML string injection. Resource quotas bound collections and sizes (see Quotas), including IK chains, skin weights, mattes, effects and image assets; they are not an OS memory/CPU sandbox. No atomic disk-save/autosave or geometry hit-testing in the core. Browser script permissions, audio unlocking, and untrusted code isolation remain host responsibilities.
+
+## Schema 1, 0.7 additions
+- `Transition::leaves(state)`; `ANY_STATE = "*"` is accepted in `from` only.
+- `Guard { variable, equals: Option<Value>, gt, gte, lt, lte: Option<f64> }`, `Guard::equals(var, value)`,
+  `Guard::holds(Option<&Value>)`. Comparisons need a declared numeric variable; at least one condition.
+- `Clip::parameter: Option<ClipParameter { variable, min, max, smooth }>`, `ClipParameter::fraction`, `omega`
+  (= 6.6 / smooth), `spring_step(value, velocity, target, omega, dt)`. `EvaluationContext::parameters` (clip id ->
+  displayed value); missing entries use the variable (context, else authored). Validation: numeric variable,
+  min < max, smooth 0..60, no autoplay/looping, not in blend spaces/trees, not targeted by play/stop/blendClip.
+- `StateFade::prior` + `StateFade::interrupting(from, running)`, `fade_from_value`, `MAX_FADE_CHAIN` (4).
+- `rasterize_svg(svg, width)`, `encode_png(w, h, rgba)` (used by `render --input`).

@@ -697,3 +697,56 @@ fn morph_chain_between_letters_with_different_holes() {
     // Three subpaths: the outline and both holes of the B.
     assert_eq!(node["kind"]["d"].as_str().unwrap().matches('M').count(), 3);
 }
+
+#[test]
+fn render_with_inputs_writes_a_strip_across_the_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("strip.png");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../splinely_document/tests/fixtures/parameter-bar.json"
+    );
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_splinely-cli"))
+        .args([
+            "render",
+            fixture,
+            "--output",
+            out.to_str().unwrap(),
+            "--input",
+            "wert=37",
+        ])
+        .args([
+            "--then",
+            "wert=82",
+            "--sequence",
+            "wert=37",
+            "--frames",
+            "6",
+            "--width",
+            "50",
+        ])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["steps"], serde_json::json!(["wert=82", "wert=37"]));
+    let png = std::fs::read(&out).unwrap();
+    // IHDR width/height: 6 frames of 50 px with 4 px gaps, 2 rows of 50 px.
+    let w = u32::from_be_bytes(png[16..20].try_into().unwrap());
+    let h = u32::from_be_bytes(png[20..24].try_into().unwrap());
+    assert_eq!((w, h), (6 * 50 + 5 * 4, 2 * 50 + 4));
+    // Unknown variables are a clear error.
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_splinely-cli"))
+        .args([
+            "render",
+            fixture,
+            "--output",
+            out.to_str().unwrap(),
+            "--then",
+            "nope=1",
+        ])
+        .output()
+        .unwrap();
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("unknown variable"));
+}

@@ -692,6 +692,7 @@ impl Project {
         };
         let last = morph.paths.len() - 1;
         next.clips.push(Clip {
+            parameter: None,
             audio_cues: vec![],
             id: id.clone(),
             name: "Morph".into(),

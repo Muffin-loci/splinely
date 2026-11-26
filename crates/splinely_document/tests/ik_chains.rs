@@ -147,6 +147,7 @@ fn mix_blends_fk_and_ik_and_animated_targets_drive_the_chain() {
     assert!((half - full / 2.).abs() < 1e-9);
     p.ik_constraints[0].mix = 1.;
     p.clips.push(Clip {
+        parameter: None,
         id: "move-goal".into(),
         name: "goal".into(),
         duration: 1.,

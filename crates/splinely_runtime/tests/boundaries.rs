@@ -8,6 +8,7 @@ fn event(name: &str, target: Option<&str>) -> Event {
 }
 fn clip(id: &str, duration: f64, looping: bool) -> Clip {
     Clip {
+        parameter: None,
         audio_cues: vec![],
         id: id.into(),
         name: String::new(),

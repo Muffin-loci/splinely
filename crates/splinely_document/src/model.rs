@@ -612,6 +612,54 @@ pub struct Clip {
     pub weight: f64,
     #[serde(default)]
     pub tracks: Vec<Track>,
+    /// A number variable drives this clip's time instead of the clock
+    /// (schema 1, 0.7). See BLENDING_SPEC.md "Parameter clips".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parameter: Option<ClipParameter>,
+}
+/// Clip time = `duration * clamp((p - min) / (max - min), 0, 1)`, where `p`
+/// is the variable's displayed value: the value itself, or with `smooth > 0`
+/// a critically damped spring following it (settles in about `smooth` s).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipParameter {
+    pub variable: String,
+    #[serde(default)]
+    pub min: f64,
+    #[serde(default = "full_strength")]
+    pub max: f64,
+    #[serde(default)]
+    pub smooth: f64,
+}
+impl ClipParameter {
+    /// Normalized position 0..1 of a parameter value.
+    pub fn fraction(&self, value: f64) -> f64 {
+        if !value.is_finite() {
+            return 0.0;
+        }
+        ((value - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
+    }
+    /// Spring stiffness for `smooth` seconds.
+    pub fn omega(&self) -> f64 {
+        6.6 / self.smooth
+    }
+}
+/// One exact step of a critically damped spring toward `target`:
+/// returns the new (value, velocity). Splitting `dt` gives the same result.
+pub fn spring_step(value: f64, velocity: f64, target: f64, omega: f64, dt: f64) -> (f64, f64) {
+    if dt <= 0.0 || !omega.is_finite() || omega <= 0.0 {
+        return (value, velocity);
+    }
+    let x = value - target;
+    let e = (-omega * dt).exp();
+    let c = velocity + omega * x;
+    let nx = (x + c * dt) * e;
+    let nv = (velocity - omega * c * dt) * e;
+    if nx.abs() <= 1e-9 * (1.0 + target.abs()) && nv.abs() <= 1e-9 * (1.0 + target.abs()) * omega {
+        (target, 0.0)
+    } else {
+        (target + nx, nv)
+    }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -742,10 +790,79 @@ pub struct Event {
     #[serde(default)]
     pub target: Option<String>,
 }
+/// Transition condition on one variable. Every present condition must hold:
+/// `equals` compares JSON structurally (a present `null` is a condition),
+/// `gt`/`gte`/`lt`/`lte` compare a numeric variable (schema 1, 0.7).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Guard {
     pub variable: String,
-    pub equals: serde_json::Value,
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub equals: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gt: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gte: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lt: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lte: Option<f64>,
+}
+/// A member that is present (even as `null`) becomes `Some`.
+fn present_value<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(d).map(Some)
+}
+impl Guard {
+    /// The classic equality guard.
+    pub fn equals(variable: impl Into<String>, value: serde_json::Value) -> Self {
+        Self {
+            variable: variable.into(),
+            equals: Some(value),
+            gt: None,
+            gte: None,
+            lt: None,
+            lte: None,
+        }
+    }
+    /// Numeric comparisons, if any.
+    pub fn has_comparison(&self) -> bool {
+        self.gt.is_some() || self.gte.is_some() || self.lt.is_some() || self.lte.is_some()
+    }
+    /// Whether `value` (the variable's current value, `None` if undeclared) passes.
+    pub fn holds(&self, value: Option<&serde_json::Value>) -> bool {
+        let Some(value) = value else {
+            return false;
+        };
+        if let Some(eq) = &self.equals {
+            if value != eq {
+                return false;
+            }
+        }
+        if !self.has_comparison() {
+            return true;
+        }
+        let Some(x) = value.as_f64() else {
+            return false;
+        };
+        self.gt.is_none_or(|b| x > b)
+            && self.gte.is_none_or(|b| x >= b)
+            && self.lt.is_none_or(|b| x < b)
+            && self.lte.is_none_or(|b| x <= b)
+    }
+}
+/// `Transition::from` value that matches every state except the target.
+pub const ANY_STATE: &str = "*";
+impl Transition {
+    /// Whether this transition may leave `state` (`from` equal, or `"*"` for
+    /// any state other than `to`).
+    pub fn leaves(&self, state: &str) -> bool {
+        self.from == state || (self.from == ANY_STATE && self.to != state)
+    }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(

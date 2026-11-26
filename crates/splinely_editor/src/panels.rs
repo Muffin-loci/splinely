@@ -668,6 +668,7 @@ impl Editor {
                 });
             if ui.button(tr("+ Clip")).clicked() {
                 p.clips.push(Clip {
+                    parameter: None,
                     audio_cues: vec![],
                     id: self.new_id("clip"),
                     name: tr("Neuer Clip").into(),

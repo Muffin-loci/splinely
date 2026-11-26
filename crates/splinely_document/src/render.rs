@@ -19,6 +19,40 @@ fn svg_options() -> usvg::Options<'static> {
     }
 }
 
+/// Rasterize SVG markup (e.g. `Project::frame_svg` of a runtime frame) to
+/// premultiplied RGBA of `width` pixels; returns (width, height, pixels).
+pub fn rasterize_svg(svg: &str, width: u32) -> Result<(u32, u32, Vec<u8>), DocumentError> {
+    if !(1..=MAX_SIDE).contains(&width) {
+        return Err(DocumentError(format!("width must be within 1..{MAX_SIDE}")));
+    }
+    let tree = usvg::Tree::from_str(svg, &svg_options())
+        .map_err(|e| DocumentError(format!("render: {e}")))?;
+    let size = tree.size();
+    let scale = width as f32 / size.width();
+    let height = ((size.height() * scale).ceil() as u32).clamp(1, MAX_SIDE);
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
+        .ok_or_else(|| DocumentError("cannot allocate image".into()))?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    Ok((width, height, pixmap.take()))
+}
+
+/// PNG bytes of premultiplied RGBA pixels.
+pub fn encode_png(width: u32, height: u32, data: Vec<u8>) -> Result<Vec<u8>, DocumentError> {
+    let pixmap = resvg::tiny_skia::Pixmap::from_vec(
+        data,
+        resvg::tiny_skia::IntSize::from_wh(width, height)
+            .ok_or_else(|| DocumentError("empty image".into()))?,
+    )
+    .ok_or_else(|| DocumentError("cannot build image".into()))?;
+    pixmap
+        .encode_png()
+        .map_err(|e| DocumentError(format!("png: {e}")))
+}
+
 impl Project {
     /// Rasterize the project at `time` to premultiplied RGBA of `width` pixels
     /// (height keeps the aspect ratio). Returns (width, height, pixels).
@@ -32,19 +66,7 @@ impl Project {
             return Err(DocumentError(format!("width must be within 1..{MAX_SIDE}")));
         }
         let svg = self.to_static_svg(time)?;
-        let tree = usvg::Tree::from_str(&svg, &svg_options())
-            .map_err(|e| DocumentError(format!("render: {e}")))?;
-        let size = tree.size();
-        let scale = width as f32 / size.width();
-        let height = ((size.height() * scale).ceil() as u32).clamp(1, MAX_SIDE);
-        let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
-            .ok_or_else(|| DocumentError("cannot allocate image".into()))?;
-        resvg::render(
-            &tree,
-            resvg::tiny_skia::Transform::from_scale(scale, scale),
-            &mut pixmap.as_mut(),
-        );
-        Ok((width, height, pixmap.take()))
+        rasterize_svg(&svg, width)
     }
 
     /// PNG bytes of the project at `time`.
@@ -149,6 +171,7 @@ mod tests {
         let mut p = Project::default();
         p.nodes.push(Node::rect("r", 0., 0., 100., 100.));
         p.clips.push(Clip {
+            parameter: None,
             audio_cues: vec![],
             id: "move".into(),
             name: String::new(),

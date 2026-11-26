@@ -364,6 +364,7 @@ fn group_rig_members_move_with_their_rig() {
     p.rig_group(&group).unwrap();
     let rig = p.groups[0].rig.clone().unwrap();
     p.clips.push(Clip {
+        parameter: None,
         id: "slide".into(),
         name: "slide".into(),
         duration: 1.,

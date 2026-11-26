@@ -21,6 +21,9 @@ pub struct EvaluationContext {
     pub follow: BTreeMap<String, [f64; 2]>,
     /// Blend-tree playback, weights and sync phases (applied after clips).
     pub trees: crate::blend_tree::TreeContext,
+    /// Displayed (smoothed) value of each parameter clip by clip ID; missing
+    /// entries use the variable's value (context, else authored).
+    pub parameters: BTreeMap<String, f64>,
 }
 #[derive(Clone, Debug)]
 pub struct ClipPlayback {
@@ -235,21 +238,30 @@ impl Project {
             let state = context.states.get(&m.id).unwrap_or(&m.initial);
             let current = &m.states.iter().find(|s| &s.id == state).unwrap().overrides;
             let fade = context.state_fades.get(&m.id).and_then(|fade| {
-                let from = m.states.iter().find(|s| s.id == fade.from)?;
-                (fade.progress < 1.0).then_some((from, fade.progress))
+                m.states.iter().find(|s| s.id == fade.from)?;
+                (fade.progress < 1.0).then_some(fade)
             });
-            let Some((from, progress)) = fade else {
+            let Some(fade) = fade else {
                 for o in current {
                     apply_override(&mut nodes, &mut bones, index, o);
                 }
                 continue;
             };
-            // Crossfade every property either state sets; a property only one
-            // state sets fades between that value and the value underneath.
-            let t = crate::follow::ease_fade(progress);
+            // Crossfade every property any state of the fade chain sets; a
+            // property only one state sets fades from/to the value underneath.
+            let t = crate::follow::ease_fade(fade.progress);
             let mut touched: Vec<(&str, Property)> = Vec::new();
             let mut seen = std::collections::HashSet::new();
-            for o in from.overrides.iter().chain(current) {
+            let mut chain = Some(fade);
+            let mut lists: Vec<&[PropertyOverride]> = Vec::new();
+            while let Some(f) = chain {
+                if let Some(s) = m.states.iter().find(|s| s.id == f.from) {
+                    lists.push(&s.overrides);
+                }
+                chain = f.prior.as_deref().filter(|p| p.progress < 1.0);
+            }
+            lists.push(current);
+            for o in lists.iter().flat_map(|l| l.iter()) {
                 if seen.insert((o.node_id.as_str(), o.property)) {
                     touched.push((&o.node_id, o.property));
                 }
@@ -260,17 +272,15 @@ impl Project {
                     .map(|o| ((o.node_id.as_str(), o.property), &o.value))
                     .collect()
             }
-            let (from_values, current_values) = (last(&from.overrides), last(current));
+            let current_values = last(current);
             for (id, property) in touched {
                 let target = index.expect_target(id);
                 let under = get_target(&nodes, &bones, target, property);
-                let pick = |values: &HashMap<(&str, Property), &AnimValue>| {
-                    values
-                        .get(&(id, property))
-                        .map_or_else(|| under.clone(), |v| (*v).clone())
-                };
-                let value =
-                    crate::follow::blend_values(&pick(&from_values), &pick(&current_values), t);
+                let to = current_values
+                    .get(&(id, property))
+                    .map_or_else(|| under.clone(), |v| (*v).clone());
+                let from = crate::follow::fade_from_value(m, fade, id, property, &under);
+                let value = crate::follow::blend_values(&from, &to, t);
                 set_target(&mut nodes, &mut bones, target, property, value);
             }
         }
@@ -282,7 +292,9 @@ impl Project {
                     .clips
                     .get(&playback.clip_id)
                     .ok_or_else(|| DocumentError(format!("unknown clip {}", playback.clip_id)))?;
-                selected.push((i, playback.time));
+                if self.clips[i].parameter.is_none() {
+                    selected.push((i, playback.time));
+                }
             }
         } else {
             selected.extend(
@@ -335,6 +347,40 @@ impl Project {
             }
         }
         apply_weighted_group(&mut nodes, &mut bones, &group);
+        // Parameter clips: always active, in document order, time from their variable.
+        for (i, clip) in self.clips.iter().enumerate() {
+            let Some(parameter) = &clip.parameter else {
+                continue;
+            };
+            let value = self.parameter_value(clip, parameter, context)?;
+            let sample_time = clip.duration * parameter.fraction(value);
+            let targets = index.clip_tracks[i].as_slice();
+            let weight = context
+                .clip_weights
+                .get(&clip.id)
+                .copied()
+                .unwrap_or(clip.weight);
+            match clip.blend_mode {
+                BlendMode::Weighted => apply_weighted_group(
+                    &mut nodes,
+                    &mut bones,
+                    &[(clip, targets, sample_time, weight)],
+                ),
+                BlendMode::Additive => apply_additive(
+                    &mut nodes,
+                    &mut bones,
+                    &self.nodes,
+                    &self.bones,
+                    clip,
+                    targets,
+                    sample_time,
+                    weight,
+                ),
+                BlendMode::Override => {
+                    apply_clip(&mut nodes, &mut bones, clip, targets, sample_time)
+                }
+            }
+        }
         self.apply_blend_trees(
             index,
             &mut nodes,
@@ -348,9 +394,24 @@ impl Project {
             apply_override(&mut nodes, &mut bones, index, o);
         }
         for (machine, fade) in &context.state_fades {
-            let known = has_state(machine, &fade.from);
-            if !known || !fade.progress.is_finite() {
-                return Err(DocumentError(format!("invalid state fade for {machine}")));
+            let mut chain = Some(fade);
+            let mut depth = 0;
+            while let Some(f) = chain {
+                depth += 1;
+                if !has_state(machine, &f.from) || !f.progress.is_finite() || depth > 16 {
+                    return Err(DocumentError(format!("invalid state fade for {machine}")));
+                }
+                chain = f.prior.as_deref();
+            }
+        }
+        for (id, value) in &context.parameters {
+            if !index
+                .clips
+                .get(id)
+                .is_some_and(|&i| self.clips[i].parameter.is_some())
+                || !value.is_finite()
+            {
+                return Err(DocumentError(format!("invalid parameter value for {id}")));
             }
         }
         let followers: std::collections::HashSet<&str> = if context.follow.is_empty() {
@@ -369,6 +430,31 @@ impl Project {
 }
 /// A clip with its resolved track targets, sample time and effective weight.
 type WeightedClip<'a> = (&'a Clip, &'a [Option<TargetRef>], f64, f64);
+impl Project {
+    /// The value a parameter clip is sampled at: the context's displayed value,
+    /// else the variable (context, then authored).
+    pub fn parameter_value(
+        &self,
+        clip: &Clip,
+        parameter: &ClipParameter,
+        context: &EvaluationContext,
+    ) -> Result<f64, DocumentError> {
+        if let Some(v) = context.parameters.get(&clip.id) {
+            return Ok(*v);
+        }
+        let value = context
+            .variables
+            .get(&parameter.variable)
+            .or_else(|| self.variables.get(&parameter.variable));
+        match value.and_then(|v| v.as_f64()) {
+            Some(v) if v.is_finite() => Ok(v),
+            _ => Err(DocumentError(format!(
+                "clip {}: parameter variable {} must be a finite number",
+                clip.id, parameter.variable
+            ))),
+        }
+    }
+}
 fn valid_time(time: f64) -> Result<(), DocumentError> {
     if time.is_finite() && time >= 0.0 {
         Ok(())
@@ -803,34 +889,63 @@ mod reference {
                 let state = context.states.get(&m.id).unwrap_or(&m.initial);
                 let current = &m.states.iter().find(|s| &s.id == state).unwrap().overrides;
                 let fade = context.state_fades.get(&m.id).and_then(|fade| {
-                    let from = m.states.iter().find(|s| s.id == fade.from)?;
-                    (fade.progress < 1.0).then_some((from, fade.progress))
+                    m.states.iter().find(|s| s.id == fade.from)?;
+                    (fade.progress < 1.0).then_some(fade)
                 });
-                let Some((from, progress)) = fade else {
+                let Some(fade) = fade else {
                     for o in current {
                         apply_override(&mut nodes, &mut bones, o);
                     }
                     continue;
                 };
-                // Crossfade every property either state sets; a property only one
-                // state sets fades between that value and the value underneath.
-                let t = crate::follow::ease_fade(progress);
+                let t = crate::follow::ease_fade(fade.progress);
                 let mut touched: Vec<(&str, Property)> = Vec::new();
-                for o in from.overrides.iter().chain(current) {
+                let mut chain = Some(fade);
+                while let Some(f) = chain {
+                    let from = m.states.iter().find(|s| s.id == f.from).unwrap();
+                    for o in &from.overrides {
+                        if !touched.contains(&(o.node_id.as_str(), o.property)) {
+                            touched.push((&o.node_id, o.property));
+                        }
+                    }
+                    chain = f.prior.as_deref().filter(|p| p.progress < 1.0);
+                }
+                for o in current {
                     if !touched.contains(&(o.node_id.as_str(), o.property)) {
                         touched.push((&o.node_id, o.property));
                     }
                 }
                 for (id, property) in touched {
                     let under = get_target(&nodes, &bones, id, property);
-                    let pick = |list: &[PropertyOverride]| {
-                        list.iter()
+                    let pick = |state: &str| {
+                        m.states
+                            .iter()
+                            .find(|s| s.id == state)
+                            .unwrap()
+                            .overrides
+                            .iter()
                             .rev()
                             .find(|o| o.node_id == id && o.property == property)
                             .map_or_else(|| under.clone(), |o| o.value.clone())
                     };
-                    let value =
-                        crate::follow::blend_values(&pick(&from.overrides), &pick(current), t);
+                    // Walk the chain from the oldest fade to the newest.
+                    let mut fades = Vec::new();
+                    let mut chain = Some(fade);
+                    while let Some(f) = chain {
+                        fades.push(f);
+                        chain = f.prior.as_deref().filter(|p| p.progress < 1.0);
+                    }
+                    let oldest = fades.last().unwrap();
+                    let mut from = pick(&oldest.from);
+                    for pair in fades.windows(2).rev() {
+                        let (newer, older) = (pair[0], pair[1]);
+                        from = crate::follow::blend_values(
+                            &from,
+                            &pick(&newer.from),
+                            crate::follow::ease_fade(older.progress),
+                        );
+                    }
+                    let value = crate::follow::blend_values(&from, &pick(state), t);
                     set_target(&mut nodes, &mut bones, id, property, value);
                 }
             }
@@ -845,7 +960,9 @@ mod reference {
                         .ok_or_else(|| {
                             DocumentError(format!("unknown clip {}", playback.clip_id))
                         })?;
-                    selected.push((clip, playback.time));
+                    if clip.parameter.is_none() {
+                        selected.push((clip, playback.time));
+                    }
                 }
             } else {
                 selected.extend(self.clips.iter().filter(|c| c.autoplay).map(|c| (c, time)));
@@ -888,6 +1005,32 @@ mod reference {
                 }
             }
             apply_weighted_group(&mut nodes, &mut bones, &group);
+            for clip in &self.clips {
+                if let Some(parameter) = &clip.parameter {
+                    let time = clip.duration
+                        * parameter.fraction(self.parameter_value(clip, parameter, context)?);
+                    let weight = context
+                        .clip_weights
+                        .get(&clip.id)
+                        .copied()
+                        .unwrap_or(clip.weight);
+                    match clip.blend_mode {
+                        BlendMode::Weighted => {
+                            apply_weighted_group(&mut nodes, &mut bones, &[(clip, time, weight)])
+                        }
+                        BlendMode::Additive => apply_additive(
+                            &mut nodes,
+                            &mut bones,
+                            &self.nodes,
+                            &self.bones,
+                            clip,
+                            time,
+                            weight,
+                        ),
+                        BlendMode::Override => apply_clip(&mut nodes, &mut bones, clip, time),
+                    }
+                }
+            }
             for o in &context.overrides {
                 self.validate_property(&o.node_id, o.property, &o.value)?;
                 apply_override(&mut nodes, &mut bones, o);
@@ -1211,6 +1354,7 @@ mod parity {
             machines.state_fades.insert(
                 m.id.clone(),
                 StateFade {
+                    prior: None,
                     from: m.states[0].id.clone(),
                     progress: 0.4,
                 },

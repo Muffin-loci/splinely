@@ -52,6 +52,7 @@ impl Editor {
         if next.clips.get(self.active_clip).is_none() {
             let id = next.unused_id("animation");
             next.clips.push(Clip {
+                parameter: None,
                 audio_cues: vec![],
                 id,
                 name: tr("Animation").into(),

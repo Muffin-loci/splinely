@@ -346,6 +346,7 @@ fn image_asset_validation() {
     p.image_assets = vec![asset(&png, 8, 6, "image/png")];
     p.validate().unwrap();
     p.clips.push(Clip {
+        parameter: None,
         audio_cues: vec![],
         id: "grow".into(),
         name: String::new(),

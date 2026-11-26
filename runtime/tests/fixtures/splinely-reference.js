@@ -439,11 +439,16 @@
         if(!m.fade) {for(const [id,k,v] of now) merge(id,{[k]:v});continue;}
         // Crossfade every property either state sets; a property only one state
         // sets fades between that value and the value underneath.
-        const before=entries(m.states.get(m.fade.from)), t=smoothstep(m.fade.elapsed/m.fade.duration), touched=new Map();
-        for(const [id,k] of [...before,...now])touched.set(id+'\u0000'+k,[id,k]);
+        const t=smoothstep(m.fade.elapsed/m.fade.duration), touched=new Map(), chain=[];
+        for(let f=m.fade;f;f=f.prior && f.prior.progress<1?f.prior:null)chain.push(f);
+        for(const f of chain)for(const [id,k] of entries(m.states.get(f.from)))touched.set(id+'\u0000'+k,[id,k]);
+        for(const [id,k] of now)touched.set(id+'\u0000'+k,[id,k]);
         for(const [id,k] of touched.values()) {
           const under=current(id,k), pick=list=>{const hit=list.filter(([i,p])=>i===id && p===k).pop();return hit?hit[2]:under;};
-          const a=pick(before), b=pick(now);
+          // Oldest fade first: each newer from-state mixes over the pose of the fade it interrupted.
+          let a=pick(entries(m.states.get(chain[chain.length-1].from)));
+          for(let i=chain.length-2;i>=0;i--){const o=pick(entries(m.states.get(chain[i].from))), w=smoothstep(chain[i+1].progress);a=a===undefined?o:o===undefined?a:mixValues(a,o,w);}
+          const b=pick(now);
           merge(id,{[k]:a===undefined?b:b===undefined?a:mixValues(a,b,t)});
         }
       }
@@ -642,7 +647,7 @@
           if(!t)continue;
           const next=t.to || t.target; if(!m.states.has(next)) {report('Unknown state: '+next);continue;}
           actions(state.exit || state.onExit,e.detail); const previous=m.state; m.state=next;
-          const blend=t.blend==null?0:t.blend;m.fade=blend>0 && !reducedMotion?{from:previous,elapsed:0,duration:blend}:null;m.elapsed=0;
+          const blend=t.blend==null?0:t.blend;const freeze=(f,d)=>f && d<4 && (f.progress!==undefined?f.progress:f.elapsed/f.duration)<1?{from:f.from,progress:f.progress!==undefined?f.progress:f.elapsed/f.duration,prior:freeze(f.prior,d+1)}:null;m.fade=blend>0 && !reducedMotion?{from:previous,elapsed:0,duration:blend,prior:freeze(m.fade,1)}:null;m.elapsed=0;
           actions(t.actions,e.detail); actions(m.states.get(next).onEnter || m.states.get(next).entry,e.detail);
           render();dispatch('state.change',{machine:m.id,from:previous,to:next,event:e.timer?'after':e.event});
         }

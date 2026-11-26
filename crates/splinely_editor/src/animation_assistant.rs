@@ -239,6 +239,7 @@ mod tests {
         let mut p = Project::default();
         p.nodes.push(Node::circle("ball", 0., 0., 10.));
         p.clips.push(Clip {
+            parameter: None,
             audio_cues: vec![],
             id: "move".into(),
             name: "Move".into(),

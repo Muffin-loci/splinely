@@ -737,3 +737,11 @@ splinely-cli native-plugin list | revoke --sha256 …   [--store PATH]
 Native code with your rights, not a sandbox; loaded only after the pin matches
 and only with `--allow-native-code`; the output is validated before it is
 saved. C ABI and checks: [docs/plugins.md](docs/plugins.md#dynamic-native-plugins-kind-4).
+
+## render with inputs (0.7)
+
+`splinely-cli render FILE --output strip.png --input wert=37 --then wert=82 --frames 12 [--duration 0.8] [--width W]`
+plays FILE in the native runtime: `--input` values are set and settled (fades, springs), then the `--then` values
+(and each `--sequence "a=1;a=2,b=3"` step) are applied and `--frames` frames are captured over `--duration`
+(default: longest blend/smooth + 0.25 s). One strip PNG (steps as rows), or one file per frame when OUTPUT contains
+`%d`. Unknown variables fail with `not_found`.

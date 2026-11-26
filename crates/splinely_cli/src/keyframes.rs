@@ -119,6 +119,7 @@ pub fn run(
         Some(index) => index,
         None => {
             project.clips.push(Clip {
+                parameter: None,
                 audio_cues: vec![],
                 id: clip_id.into(),
                 name: clip_id.into(),

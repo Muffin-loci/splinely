@@ -106,7 +106,7 @@ impl MachineInstance {
             .find(|m| m.id == self.machine_id)?;
         m.transitions
             .iter()
-            .filter(|t| t.from == self.current_state)
+            .filter(|t| t.leaves(&self.current_state))
             .filter_map(|t| t.after)
             .min_by(f64::total_cmp)
     }
@@ -132,11 +132,11 @@ impl MachineInstance {
             )));
         };
         let transition = m.transitions.iter().find(|t| {
-            t.from == self.current_state
+            t.leaves(&self.current_state)
                 && matches(t, self)
                 && t.guard
                     .as_ref()
-                    .is_none_or(|g| self.variables.get(&g.variable) == Some(&g.equals))
+                    .is_none_or(|g| g.holds(self.variables.get(&g.variable)))
         });
         self.last_transition = None;
         let Some(t) = transition else {

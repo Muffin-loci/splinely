@@ -1,0 +1,9 @@
+{"schemaVersion":1,"name":"bar","width":200,"height":200,
+ "nodes":[{"id":"bg","name":"bg","kind":{"type":"rect","x":0,"y":0,"width":200,"height":200,"rx":0},"transform":{"x":0,"y":0,"rotation":0,"scaleX":1,"scaleY":1},"style":{"fill":{"r":1,"g":1,"b":1,"a":1},"opacity":1,"stroke":null,"strokeWidth":1}},
+ {"id":"balken","name":"balken","kind":{"type":"rect","x":-20,"y":-150,"width":40,"height":150,"rx":4},"transform":{"x":100,"y":180,"rotation":0,"scaleX":1,"scaleY":0},"style":{"fill":{"r":0.2,"g":0.5,"b":0.9,"a":1},"opacity":1,"stroke":null,"strokeWidth":1}},
+ {"id":"dot","name":"dot","kind":{"type":"circle","cx":0,"cy":0,"radius":10},"transform":{"x":30,"y":30,"rotation":0,"scaleX":1,"scaleY":1},"style":{"fill":{"r":0.9,"g":0.3,"b":0.2,"a":1},"opacity":1,"stroke":null,"strokeWidth":1}}],
+ "clips":[{"id":"balken_wert","name":"balken_wert","duration":1,"looping":false,"autoplay":false,"tracks":[{"nodeId":"balken","property":"scaleY","keyframes":[{"time":0,"value":{"type":"number","value":0},"easing":{"type":"linear"}},{"time":1,"value":{"type":"number","value":1},"easing":{"type":"linear"}}]}],"parameter":{"variable":"wert","max":100,"smooth":0.4}}],
+ "stateMachines":[{"id":"farbe","initial":"low","states":[{"id":"low","onEnter":[],"overrides":[]},{"id":"high","onEnter":[],"overrides":[{"nodeId":"dot","property":"fill","value":{"type":"color","value":{"r":0.2,"g":0.8,"b":0.3,"a":1}}}]}],
+   "transitions":[{"from":"*","to":"high","event":{"name":"variable.change","target":null},"guard":{"variable":"wert","gte":50},"actions":[],"blend":0.3},
+                  {"from":"*","to":"low","event":{"name":"variable.change","target":null},"guard":{"variable":"wert","lt":50},"actions":[],"blend":0.3}]}],
+ "variables":{"wert":0}}

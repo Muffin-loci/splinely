@@ -290,8 +290,48 @@ impl Project {
         self.validate_blend_trees()?;
         self.validate_behaviors()?;
         crate::migration::validate_preserved(&self.preserved)?;
+        let mut composed: HashSet<&str> = HashSet::new();
+        for space in &self.blend_spaces {
+            composed.extend(space.samples.iter().map(|v| v.clip_id.as_str()));
+        }
+        let mut tree_clips: Vec<String> = Vec::new();
+        for tree in &self.blend_trees {
+            tree.root
+                .visit_clips(&mut |id| tree_clips.push(id.to_owned()));
+        }
+        composed.extend(tree_clips.iter().map(String::as_str));
         for c in &self.clips {
             validate_clip_weight(c.weight)?;
+            if let Some(p) = &c.parameter {
+                require(
+                    self.variables
+                        .get(&p.variable)
+                        .is_some_and(|v| v.is_number()),
+                    format!("clip {}: parameter needs a declared numeric variable", c.id),
+                )?;
+                require(
+                    p.min.is_finite()
+                        && p.max.is_finite()
+                        && p.min < p.max
+                        && p.min.abs() <= 1e7
+                        && p.max.abs() <= 1e7,
+                    format!(
+                        "clip {}: parameter needs finite min < max (within 1e7)",
+                        c.id
+                    ),
+                )?;
+                require(
+                    p.smooth.is_finite() && (0.0..=60.0).contains(&p.smooth),
+                    format!("clip {}: parameter smooth must be 0..60 seconds", c.id),
+                )?;
+                require(
+                    !c.autoplay && !c.looping && !composed.contains(c.id.as_str()),
+                    format!(
+                        "clip {}: a parameter clip is always active: no autoplay, looping, blend space or blend tree",
+                        c.id
+                    ),
+                )?;
+            }
             require(
                 c.duration.is_finite() && c.duration >= MIN_CLIP_DURATION,
                 format!(
@@ -374,17 +414,30 @@ impl Project {
             }
             for t in &m.transitions {
                 require(
-                    exists(&t.from) && exists(&t.to),
+                    (exists(&t.from) || t.from == ANY_STATE) && exists(&t.to),
                     "transition references missing state",
                 )?;
                 self.validate_event(&index, &t.event)?;
                 if let Some(g) = &t.guard {
+                    let declared = self.variables.get(&g.variable);
                     require(
-                        self.variables
-                            .get(&g.variable)
-                            .is_some_and(|v| same_type(v, &g.equals)),
+                        declared.is_some_and(|v| g.equals.as_ref().is_none_or(|e| same_type(v, e))),
                         "guard references missing variable or mismatched type",
                     )?;
+                    require(
+                        g.equals.is_some() || g.has_comparison(),
+                        "guard needs equals or a comparison (gt, gte, lt, lte)",
+                    )?;
+                    if g.has_comparison() {
+                        require(
+                            declared.is_some_and(|v| v.is_number())
+                                && [g.gt, g.gte, g.lt, g.lte]
+                                    .iter()
+                                    .flatten()
+                                    .all(|b| b.is_finite() && b.abs() <= 1e15),
+                            "guard comparisons need a numeric variable and finite bounds",
+                        )?;
+                    }
                 }
                 for a in &t.actions {
                     self.validate_action(&index, a)?;
@@ -568,8 +621,11 @@ impl Project {
                 value,
             } => self.validate_property_in(index, node_id, *property, value),
             Action::PlayClip { clip_id } | Action::StopClip { clip_id } => require(
-                index.clips.contains_key(clip_id.as_str()),
-                "action references missing clip",
+                index
+                    .clips
+                    .get(clip_id.as_str())
+                    .is_some_and(|c| c.parameter.is_none()),
+                "action references missing clip (or a parameter clip, which is always active)",
             ),
             Action::BlendClip {
                 clip_id,
@@ -580,8 +636,8 @@ impl Project {
                     index
                         .clips
                         .get(clip_id.as_str())
-                        .is_some_and(|c| c.blend_mode != BlendMode::Override),
-                    "blendClip requires an existing weighted or additive clip",
+                        .is_some_and(|c| c.blend_mode != BlendMode::Override && c.parameter.is_none()),
+                    "blendClip requires an existing weighted or additive clip (not a parameter clip)",
                 )?;
                 validate_clip_weight(*weight)?;
                 require(

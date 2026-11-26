@@ -250,10 +250,7 @@ fn machines_observe_previous_machine_actions_in_document_order() {
     let mut b = a.clone();
     b.id = "second".into();
     b.transitions[0].actions.clear();
-    b.transitions[0].guard = Some(Guard {
-        variable: "ready".into(),
-        equals: serde_json::json!(true),
-    });
+    b.transitions[0].guard = Some(Guard::equals("ready", serde_json::json!(true)));
     e.project.state_machines = vec![a, b];
     e.send_event("click".into(), Some("circle".into()));
     assert_eq!(e.machines[0].current_state, "active");

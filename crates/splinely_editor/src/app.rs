@@ -99,6 +99,7 @@ pub fn demo() -> Project {
         "Click the circle; edit, animate, export.",
     ));
     p.clips.push(Clip {
+        parameter: None,
         audio_cues: vec![],
         id: "intro".into(),
         name: "Intro".into(),
@@ -1192,6 +1193,7 @@ impl Editor {
                         StateFade {
                             from: from.clone(),
                             progress: elapsed / duration,
+                            prior: None,
                         },
                     )
                 })

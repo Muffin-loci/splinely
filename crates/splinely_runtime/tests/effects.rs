@@ -14,6 +14,7 @@ fn project() -> Project {
     let mut p = Project::from_svg(source).unwrap();
     let member = p.mattes[0].nodes[0].clone();
     p.clips.push(Clip {
+        parameter: None,
         audio_cues: vec![],
         id: "move".into(),
         name: String::new(),
