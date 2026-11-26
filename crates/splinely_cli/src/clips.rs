@@ -205,6 +205,7 @@ pub fn run(command: ClipCommand) -> Result<Value> {
                 );
             }
             project.clips.push(splinely_document::Clip {
+                parameter: None,
                 audio_cues: vec![],
                 id: id.clone(),
                 name: name.unwrap_or_else(|| id.clone()),

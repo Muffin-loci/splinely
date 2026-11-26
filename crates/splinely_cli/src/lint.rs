@@ -375,6 +375,7 @@ mod tests {
         assert!(!found.contains(&"hidden_behind"), "{found:?}");
         assert!(found.contains(&"low_contrast"), "{found:?}");
         project.clips.push(splinely_document::Clip {
+            parameter: None,
             audio_cues: vec![],
             id: "idle".into(),
             name: "idle".into(),

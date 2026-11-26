@@ -31,6 +31,7 @@ mod plugins;
 mod scaffold;
 mod shapes;
 mod showcase;
+mod simulate;
 mod vectors;
 
 const RUNTIME: &str = include_str!("../../../runtime/src/splinely.js");
@@ -520,6 +521,18 @@ enum Command {
         /// Render this clip (even if not autoplay) instead of the autoplay clips.
         #[arg(long)]
         clip: Option<String>,
+        /// Play the project in the runtime and set NAME=VALUE first (settled before capture). Repeatable.
+        #[arg(long = "input")]
+        inputs: Vec<String>,
+        /// Then set NAME=VALUE (repeatable, applied together) and capture --frames frames over --duration.
+        #[arg(long)]
+        then: Vec<String>,
+        /// Several changes in a row: "wert=37;wert=82;wert=37" (one strip row per step; "a=1,b=2" sets two).
+        #[arg(long)]
+        sequence: Option<String>,
+        /// Frames per step for --input/--then/--sequence (one strip PNG, or one file per frame when OUTPUT contains %d).
+        #[arg(long)]
+        frames: Option<usize>,
     },
     /// Reorder nodes or set visibility and editor locking metadata.
     Layer {
@@ -1380,7 +1393,26 @@ fn run(cli: Cli) -> Result<Value> {
             fps,
             duration,
             clip,
-        } => shapes::render(&input, &output, time, width, fps, duration, clip.as_deref()),
+            inputs,
+            then,
+            sequence,
+            frames,
+        } => {
+            if !inputs.is_empty() || !then.is_empty() || sequence.is_some() || frames.is_some() {
+                simulate::render(
+                    &input,
+                    &output,
+                    width,
+                    &inputs,
+                    &then,
+                    sequence.as_deref(),
+                    frames.unwrap_or(1),
+                    duration,
+                )
+            } else {
+                shapes::render(&input, &output, time, width, fps, duration, clip.as_deref())
+            }
+        }
     }
 }
 

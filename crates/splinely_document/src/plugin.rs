@@ -1077,6 +1077,7 @@ fn apply_behavior(
     }
     let clip_id = fresh_id_with(next, &format!("plugin-{tool_id}-clip"))?;
     next.clips.push(Clip {
+        parameter: None,
         audio_cues: vec![],
         id: clip_id.clone(),
         name: spec.title.clone(),
@@ -1539,6 +1540,7 @@ mod tests {
             length: 1.,
         });
         project.clips.push(crate::Clip {
+            parameter: None,
             audio_cues: vec![],
             blend_mode: Default::default(),
             weight: 1.0,

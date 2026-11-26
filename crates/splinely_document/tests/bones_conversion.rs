@@ -119,6 +119,7 @@ fn clip_state_explicit_precedence_and_single_attachment() {
         transitions: vec![],
     });
     p.clips.push(Clip {
+        parameter: None,
         audio_cues: vec![],
         id: "pose".into(),
         name: "".into(),

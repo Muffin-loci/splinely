@@ -92,6 +92,9 @@ pub struct Frame {
     /// Blend trees (omitted when the project has none).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub trees: Vec<TreeStatus>,
+    /// Displayed value of each parameter clip (omitted when there are none).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub parameters: BTreeMap<String, f64>,
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -199,6 +202,24 @@ struct RunningFade {
     from: String,
     elapsed: f64,
     duration: f64,
+    /// The fade this one interrupted, frozen (see `StateFade::prior`).
+    prior: Option<Box<StateFade>>,
+}
+impl RunningFade {
+    fn state_fade(&self) -> StateFade {
+        StateFade {
+            from: self.from.clone(),
+            progress: self.elapsed / self.duration,
+            prior: self.prior.clone(),
+        }
+    }
+}
+/// Smoothed value of a parameter clip with `smooth > 0`.
+#[derive(Clone, Debug)]
+struct ParameterState {
+    clip: usize,
+    value: f64,
+    velocity: f64,
 }
 #[derive(Clone, Debug)]
 struct Callback {
@@ -240,6 +261,8 @@ pub struct Runtime {
     behavior_frames: bool,
     /// Seconds since the runtime started (`time` in scripts).
     scene_time: f64,
+    /// Springs of smoothed parameter clips.
+    parameters: Vec<ParameterState>,
 }
 fn error(message: impl Into<String>) -> DocumentError {
     DocumentError(message.into())
@@ -309,8 +332,24 @@ impl Runtime {
             behavior_disabled: vec![],
             behavior_frames: false,
             scene_time: 0.0,
+            parameters: vec![],
         };
         runtime.state_elapsed = vec![0.0; runtime.machines.len()];
+        runtime.parameters = runtime
+            .project
+            .clips
+            .iter()
+            .enumerate()
+            .filter_map(|(clip, c)| {
+                let p = c.parameter.as_ref().filter(|p| p.smooth > 0.0)?;
+                let value = runtime.variable_number(&p.variable);
+                Some(ParameterState {
+                    clip,
+                    value,
+                    velocity: 0.0,
+                })
+            })
+            .collect();
         runtime.trees = runtime
             .project
             .blend_trees
@@ -347,6 +386,7 @@ impl Runtime {
     }
     pub fn evaluate(&self) -> Result<Frame> {
         let context = EvaluationContext {
+            parameters: self.parameter_values(),
             states: self
                 .machines
                 .iter()
@@ -371,15 +411,7 @@ impl Runtime {
             state_fades: self
                 .state_fades
                 .iter()
-                .map(|(machine, fade)| {
-                    (
-                        machine.clone(),
-                        StateFade {
-                            from: fade.from.clone(),
-                            progress: fade.elapsed / fade.duration,
-                        },
-                    )
-                })
+                .map(|(machine, fade)| (machine.clone(), fade.state_fade()))
                 .collect(),
             follow: self.follow.clone(),
             variables: self.variables.clone(),
@@ -422,6 +454,7 @@ impl Runtime {
             nodes,
             bones,
             trees: self.trees.clone(),
+            parameters: context.parameters,
         })
     }
     /// Atomic request: validation, queue/segment exhaustion or evaluation errors roll back.
@@ -523,12 +556,16 @@ impl Runtime {
         self.state_elapsed[index] = 0.0;
         let machine = self.machines[index].machine_id.clone();
         if blend > 0.0 {
+            // A fade that interrupts a running one starts from the pose on screen.
+            let running = self.state_fades.get(&machine).map(RunningFade::state_fade);
+            let prior = StateFade::interrupting(from.clone(), running).prior;
             self.state_fades.insert(
                 machine,
                 RunningFade {
                     from,
                     elapsed: 0.0,
                     duration: blend,
+                    prior,
                 },
             );
         } else {
@@ -566,7 +603,7 @@ impl Runtime {
             .filter(|m| m.id == machine.machine_id)
             .is_none_or(|m| {
                 m.transitions.iter().any(|t| {
-                    t.from == machine.current_state
+                    t.leaves(&machine.current_state)
                         && t.after.is_none()
                         && t.event.name == event.name
                         && (t.event.target.is_none() || t.event.target == event.target)
@@ -583,7 +620,7 @@ impl Runtime {
             .filter(|m| m.id == machine.machine_id)
             .is_none_or(|m| {
                 m.transitions.iter().any(|t| {
-                    t.from == machine.current_state
+                    t.leaves(&machine.current_state)
                         && t.after.is_some_and(|after| after <= elapsed + 1e-9)
                 })
             })
@@ -609,6 +646,44 @@ impl Runtime {
         }
         self.state_fades.retain(|_, f| f.elapsed < f.duration);
         self.update_followers(delta);
+        for i in 0..self.parameters.len() {
+            let state = &self.parameters[i];
+            let p = self.project.clips[state.clip].parameter.as_ref().unwrap();
+            let target = self.variable_number(&p.variable);
+            let (value, velocity) =
+                spring_step(state.value, state.velocity, target, p.omega(), delta);
+            self.parameters[i].value = value;
+            self.parameters[i].velocity = velocity;
+        }
+    }
+    /// A numeric variable's current value (0 when missing or not a number).
+    fn variable_number(&self, name: &str) -> f64 {
+        self.variables
+            .get(name)
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0)
+    }
+    /// Displayed value of every parameter clip, by clip ID.
+    fn parameter_values(&self) -> BTreeMap<String, f64> {
+        let mut out = BTreeMap::new();
+        for c in &self.project.clips {
+            if let Some(p) = &c.parameter {
+                out.insert(c.id.clone(), self.variable_number(&p.variable));
+            }
+        }
+        for state in &self.parameters {
+            out.insert(self.project.clips[state.clip].id.clone(), state.value);
+        }
+        out
+    }
+    /// Whether a crossfade or parameter spring is still moving.
+    pub fn settling(&self) -> bool {
+        !self.state_fades.is_empty()
+            || self.parameters.iter().any(|p| {
+                let c = self.project.clips[p.clip].parameter.as_ref().unwrap();
+                p.velocity != 0.0 || p.value != self.variable_number(&c.variable)
+            })
     }
     fn update_followers(&mut self, delta: f64) {
         if self.project.followers.is_empty() {
@@ -721,6 +796,11 @@ impl Runtime {
                 self.project
                     .blend_space_weights(&[(name.clone(), value.clone())].into())?;
                 self.variables.insert(name, value);
+                // Like the browser runtime: guarded transitions react to the change.
+                self.enqueue(Event {
+                    name: "variable.change".into(),
+                    target: None,
+                })?;
             }
             Action::PlayClip { clip_id } => {
                 let i = self.clip_index(&clip_id)?;

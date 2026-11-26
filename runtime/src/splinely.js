@@ -777,6 +777,16 @@
       const blendMode=c.blendMode===undefined?'override':c.blendMode;
       if(!['override','weighted','additive'].includes(blendMode))throw new Error('Unsupported blendMode: '+blendMode);
       const weight=weightValue(c.weight===undefined?1:c.weight);
+      if(c.parameter!==undefined) {
+        const p=c.parameter;
+        if(!p || typeof p!=='object' || Object.keys(p).some(k=>!['variable','min','max','smooth'].includes(k)) || typeof p.variable!=='string')throw new Error('Clip '+c.id+': invalid parameter');
+        const min=p.min===undefined?0:finite(p.min,'Parameter min'), max=p.max===undefined?1:finite(p.max,'Parameter max'), smooth=p.smooth===undefined?0:finite(p.smooth,'Parameter smooth');
+        if(!(min<max) || Math.abs(min)>1e7 || Math.abs(max)>1e7)throw new Error('Clip '+c.id+': parameter needs min < max');
+        if(smooth<0 || smooth>60)throw new Error('Clip '+c.id+': parameter smooth must be 0..60 seconds');
+        if(typeof (project.variables || {})[p.variable]!=='number' && !(project.variables && project.variables[p.variable] && project.variables[p.variable].type==='number'))throw new Error('Clip '+c.id+': parameter needs a declared numeric variable');
+        if(c.autoplay || c.looping || c.loop)throw new Error('Clip '+c.id+': a parameter clip is always active (no autoplay, no looping)');
+        c={...c,parameter:{variable:p.variable,min,max,smooth}};
+      }
       const trackKeys=new Set();
       return {...c,duration,blendMode,weight,loop: !!(c.looping == null ? c.loop : c.looping),tracks:(c.tracks || []).map(t => {
         if(typeof (t.nodeId || t.target)!=='string' || typeof t.property!=='string')throw new Error('Track requires target and property');
@@ -1444,9 +1454,34 @@
         let list=m.timers.get(state);
         if(!list){list=[...(state.transitions || []),...(m.transitions || [])].filter(t=>t.after!=null);m.timers.set(state,list);}
         let t;
-        for(let i=0;i<list.length;i++){const x=list[i];if((x.from==null || x.from===m.state) && x.after<=m.elapsed+1e-9 && guard(x.guard)){t=x;break;}}
+        for(let i=0;i<list.length;i++){const x=list[i];if(leaves(x,m.state) && x.after<=m.elapsed+1e-9 && guard(x.guard)){t=x;break;}}
         if(t)enqueue({id:m.id,timer:t,event:'after'});
       }
+    }
+    // A running crossfade frozen at its progress (the from-side of the fade that interrupts it); at most 4 deep.
+    function freezeFade(f,depth=1) {
+      if(!f)return null;
+      const progress=f.progress!==undefined?f.progress:f.elapsed/f.duration;
+      if(!(progress<1) || depth>3)return null;
+      return {from:f.from,progress,prior:freezeFade(f.prior,depth+1)};
+    }
+    // Parameter clips: time from a number variable, smoothed by a critically damped spring (exact steps).
+    function springStep(p,target,dt) {
+      const omega=6.6/p.smooth, x=p.value-target, e=Math.exp(-omega*dt), c=p.velocity+omega*x;
+      const nx=(x+c*dt)*e, nv=(p.velocity-omega*c*dt)*e, tol=1e-9*(1+Math.abs(target));
+      if(Math.abs(nx)<=tol && Math.abs(nv)<=tol*omega){p.value=target;p.velocity=0;}else{p.value=target+nx;p.velocity=nv;}
+    }
+    function paramTarget(c) {const v=unwrap(variables.get(c.parameter.variable));return typeof v==='number' && Number.isFinite(v)?v:0;}
+    function advanceParams(dt) {
+      let changed=false;
+      for(const c of paramClips) {
+        const target=paramTarget(c), p=c.param || (c.param={value:target,velocity:0,smooth:c.parameter.smooth});
+        if(p.smooth>0 && dt>0 && (p.value!==target || p.velocity!==0))springStep(p,target,dt);
+        const value=p.smooth>0?p.value:target;
+        const time=c.duration*Math.min(1,Math.max(0,(value-c.parameter.min)/(c.parameter.max-c.parameter.min)));
+        if(time!==c.time){c.time=time;changed=true;}
+      }
+      return changed;
     }
     function advanceBlends(dt) {
       let changed=false;
@@ -1454,6 +1489,7 @@
       fireTimers();
       for(const m of machines.values())if(m.fade){m.fade.elapsed=Math.min(m.fade.duration,m.fade.elapsed+dt);if(m.fade.elapsed>=m.fade.duration)m.fade=null;changed=true;}
       if(treeList.length && advanceTrees(dt))changed=true;
+      if(paramClips.length && advanceParams(dt))changed=true;
       // Followers count as at rest only after a real time step left them unchanged (dt=0 never moves them).
       // While catching up a slept (idle) span they are at their resting fixed point and stay untouched.
       if(!creditTick){const moved=updateFollowers(dt);if(moved || dt>0)followMoving=moved;if(moved)changed=true;}
@@ -1560,11 +1596,14 @@
         if(!m.fade) {for(let i=0;i<now.length;i++)mergeOne(now[i][0],now[i][1],now[i][2]);continue;}
         // Crossfade every property either state sets; a property only one state
         // sets fades between that value and the value underneath.
-        const before=entries(m.states.get(m.fade.from)), t=smoothstep(m.fade.elapsed/m.fade.duration), touched=new Map();
-        for(const [id,k] of [...before,...now])touched.set(id+'\u0000'+k,[id,k]);
+        // An interrupted fade (prior) starts from the pose that was on screen.
+        const t=smoothstep(m.fade.elapsed/m.fade.duration), touched=new Map();
+        for(let f=m.fade;f;f=f.prior && f.prior.progress<1?f.prior:null)for(const [id,k] of entries(m.states.get(f.from)))touched.set(id+'\u0000'+k,[id,k]);
+        for(const [id,k] of now)touched.set(id+'\u0000'+k,[id,k]);
         for(const [id,k] of touched.values()) {
           const under=current(id,k), pick=list=>{const hit=list.filter(([i,p])=>i===id && p===k).pop();return hit?hit[2]:under;};
-          const a=pick(before), b=pick(now);
+          const side=f=>{const own_=pick(entries(m.states.get(f.from))), pr=f.prior;if(!pr || !(pr.progress<1))return own_;const below=side(pr);return below===undefined?own_:own_===undefined?below:mixValues(below,own_,smoothstep(pr.progress));};
+          const a=side(m.fade), b=pick(now);
           merge(id,{[k]:a===undefined?b:b===undefined?a:mixValues(a,b,t)});
         }
       }
@@ -1633,8 +1672,8 @@
         }
         group=null;
       };
-      for(let ci=0;ci<clipOrder.length;ci++) {
-        const c=clipOrder[ci];if(!c.active)continue;
+      // One clip's contribution (parameter clips come after the ordinary stack, in document order).
+      const applyOne=c=>{
         const mode=c.blendMode, table=tableOf(c), time=c.time;
         if(mode!=='weighted')flush();
         if(mode==='weighted') {
@@ -1666,7 +1705,14 @@
             mergeOne(t.target,t.property,value);
           }
         }
+            };
+      if(paramClips.length)advanceParams(0);
+      for(let ci=0;ci<clipOrder.length;ci++) {
+        const c=clipOrder[ci];if(!c.active || c.parameter)continue;
+        applyOne(c);
       }
+      flush();
+      for(let ci=0;ci<paramClips.length;ci++)applyOne(paramClips[ci]);
       flush();
       if(treeList.length)applyTrees(current,restValue,merge);
       for(const [id,p] of explicit) merge(id,p);
@@ -1838,7 +1884,17 @@
       }
     }
     function eventMatches(spec,event,target) { return typeof spec==='string' ? spec===event : spec && spec.name===event && (spec.target==null || spec.target===target); }
-    function guard(g) {if(!g)return true; if(typeof g !== 'object' || !own(g,'variable')) {report('Unsupported guard');return false;} return variables.has(g.variable) && equal(variables.get(g.variable),g.equals);}
+    function guard(g) {
+      if(!g)return true; if(typeof g !== 'object' || !own(g,'variable')) {report('Unsupported guard');return false;}
+      if(!variables.has(g.variable))return false;
+      const v=variables.get(g.variable), cmp=own(g,'gt') || own(g,'gte') || own(g,'lt') || own(g,'lte');
+      if(own(g,'equals') && !equal(v,g.equals))return false;
+      if(!cmp)return own(g,'equals') || (report('Unsupported guard'),false);
+      const x=unwrap(v);if(typeof x!=='number')return false;
+      return !(own(g,'gt') && !(x>g.gt)) && !(own(g,'gte') && !(x>=g.gte)) && !(own(g,'lt') && !(x<g.lt)) && !(own(g,'lte') && !(x<=g.lte));
+    }
+    // "*" leaves every state except the target (schema 1, 0.7); from==null is the older adapter alias for any state.
+    const leaves=(t,state)=>t.from==null || t.from===state || (t.from==='*' && (t.to || t.target)!==state);
     function send(id,event,detail,target) {ensure();if(!machines.has(id)) throw new Error('Unknown machine: '+id);enqueue({id,event,detail,target});}
     function enqueue(item) {if(!processing){syncClock();ensure();}queue.push(item);drain();}
     function drain() {
@@ -1853,12 +1909,12 @@
           const state=m.states.get(m.state);
           const transitions=[...(state.transitions || []),...(m.transitions || [])];
           // Timer transitions fire from advanceBlends, never on events.
-          const t=e.timer?(transitions.includes(e.timer) && guard(e.timer.guard)?e.timer:null):transitions.find(t=>t.after==null && (t.from==null || t.from===m.state || t.from==='*') && eventMatches(t.event,e.event,e.target) && guard(t.guard));
+          const t=e.timer?(transitions.includes(e.timer) && guard(e.timer.guard)?e.timer:null):transitions.find(t=>t.after==null && leaves(t,m.state) && eventMatches(t.event,e.event,e.target) && guard(t.guard));
           if(!t)continue;
           const next=t.to || t.target; if(!m.states.has(next)) {report('Unknown state: '+next);continue;}
           if(count>128)(cycling || (cycling=new Set())).add(m);
           actions(state.exit || state.onExit,e.detail); const previous=m.state; m.state=next;dirty=true;
-          const blend=t.blend==null?0:t.blend;m.fade=blend>0 && !reducedMotion?{from:previous,elapsed:0,duration:blend}:null;m.elapsed=0;
+          const blend=t.blend==null?0:t.blend;m.fade=blend>0 && !reducedMotion?{from:previous,elapsed:0,duration:blend,prior:freezeFade(m.fade)}:null;m.elapsed=0;
           actions(t.actions,e.detail); actions(m.states.get(next).onEnter || m.states.get(next).entry,e.detail);
           render();dispatch('state.change',{machine:m.id,from:previous,to:next,event:e.timer?'after':e.event});if(liveRegion)announceState(m.id,next);
         }
@@ -1880,6 +1936,7 @@
     function machine(id) {ensure();const m=machines.get(id);if(!m) throw new Error('Unknown machine: '+id);return {send:(event,detail)=>send(id,typeof event==='object'?event.name:event,detail,typeof event==='object'?event.target:undefined),get state(){return m.state;}};}
     const callbacks=new Set();let actionWork=0;
     for(const [index,c] of project.clips.entries()) clips.set(c.id,{...c,index,priority:c.priority || 0,time:0,playing:false,active:false,cycle:0,revision:0,ramp:null,sources:new Map(),table:null});
+    const paramClips=[...clips.values()].filter(c=>c.parameter);
     // Blend trees: own clock, sync-group phases (integrated per tick), live weight and optional linear fade.
     const trees=new Map(project.blendTrees.map(t=>[t.id,{id:t.id,def:t,time:0,playing:false,active:false,weight:t.weight,ramp:null,phases:new Map()}]));
     const treeList=[...trees.values()];
@@ -2520,7 +2577,7 @@
       const get=(id,prop)=>contrib.get(id+'\u0000'+prop);
       for(const m of machines.values()) {
         for(const [id,k] of entries(m.states.get(m.state)))add(id,k,block);
-        if(m.fade)for(const [id,k] of entries(m.states.get(m.fade.from)))add(id,k,block);
+        for(let f=m.fade;f;f=f.prior)for(const [id,k] of entries(m.states.get(f.from)))add(id,k,block);
       }
       for(let ci=0;ci<clipOrder.length;ci++) {
         const c=clipOrder[ci];if(!c.active)continue;
@@ -2678,7 +2735,7 @@
       const put=v=>{if(!changed && s[i]!==v)changed=true;s[i++]=v;};
       put(explicitRev);put(afterRender!==null);put(nat.hidden);
       for(let k=0;k<clipList.length;k++){const c=clipList[k];put(c.active);put(c.playing);put(c.revision);put(c.ramp!==null?-1:c.weight);put(c.loop);}
-      for(const m of machines.values()){put(m.state);put(m.fade?m.fade.from:null);}
+      for(const m of machines.values()){put(m.state);for(let f=m.fade;f;f=f.prior)put(f.from);put(null);}
       if(s.length!==i){s.length=i;changed=true;}
       nat.sig=s;return changed;
     }
@@ -2782,6 +2839,7 @@
       for(let i=0;i<clipList.length;i++){const c=clipList[i];if(c.ramp || (c.playing && !c.allNative))return false;}
       for(const m of machines.values())if(m.fade)return false;
       for(const t of treeList)if(t.playing || t.ramp)return false;
+      for(const c of paramClips)if(c.param && (c.param.velocity!==0 || (c.param.smooth>0 && c.param.value!==paramTarget(c))))return false;
       if(behaviorFrames)return false;
       return true;
     }
@@ -2795,7 +2853,7 @@
         if(!list)return -1;
         for(let i=0;i<list.length;i++) {
           const x=list[i];
-          if(x.from!=null && x.from!==m.state)continue;
+          if(!leaves(x,m.state))continue;
           if(x.guard && (typeof x.guard!=='object' || !own(x.guard,'variable')))return -1;
           const left=x.after-(m.elapsed || 0);
           if(left>0 && left<due)due=left;
@@ -2906,7 +2964,7 @@
         };
         cleanup.push(()=>{wake=null;if(framePending)scheduler.cancel(frame);framePending=false;if(sleepTimer!==null && env.clearTimeout)env.clearTimeout(sleepTimer);if(hiddenTimer!==null && env.clearTimeout)env.clearTimeout(hiddenTimer);});
         request();
-        if(nativeSupported()){nat.on=true;nat.clockMs=()=>clock===env?last:null;nat.sig=null;dirty=true;render();}
+        if(nativeSupported() && !paramClips.length){nat.on=true;nat.clockMs=()=>clock===env?last:null;nat.sig=null;dirty=true;render();}
         if(options.pauseWhenHidden!==false) {
           const doc=svg.ownerDocument || env.document;
           let offscreen=false,docHidden=!!(doc && doc.visibilityState==='hidden');

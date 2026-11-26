@@ -4,11 +4,66 @@ use crate::*;
 use std::collections::BTreeMap;
 
 /// A machine that is fading from `from` into its current state.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct StateFade {
     pub from: String,
     /// Linear progress 0..1; eased when applied.
     pub progress: f64,
+    /// The fade this one interrupted, frozen at its progress at that moment:
+    /// the from-side then starts at the pose that was on screen (0.7).
+    pub prior: Option<Box<StateFade>>,
+}
+/// Longest chain of interrupted fades hosts keep (older ones collapse).
+pub const MAX_FADE_CHAIN: usize = 4;
+impl StateFade {
+    /// A new fade from `from` that interrupts `running` (if any, frozen as is).
+    pub fn interrupting(from: String, running: Option<StateFade>) -> Self {
+        let mut prior = running.filter(|f| f.progress < 1.0).map(Box::new);
+        // Cut the chain at MAX_FADE_CHAIN fades in total.
+        let mut depth = 1;
+        let mut cursor = prior.as_mut();
+        while let Some(f) = cursor {
+            depth += 1;
+            if depth >= MAX_FADE_CHAIN {
+                f.prior = None;
+                break;
+            }
+            cursor = f.prior.as_mut();
+        }
+        Self {
+            from,
+            progress: 0.0,
+            prior,
+        }
+    }
+}
+/// From-side value of one property in a (possibly interrupted) fade: the
+/// `from` state's last override (or `under`), mixed over the frozen prior fade.
+pub fn fade_from_value(
+    machine: &StateMachine,
+    fade: &StateFade,
+    id: &str,
+    property: Property,
+    under: &AnimValue,
+) -> AnimValue {
+    let own = machine
+        .states
+        .iter()
+        .find(|s| s.id == fade.from)
+        .and_then(|s| {
+            s.overrides
+                .iter()
+                .rev()
+                .find(|o| o.node_id == id && o.property == property)
+        })
+        .map_or_else(|| under.clone(), |o| o.value.clone());
+    match fade.prior.as_deref() {
+        Some(prior) if prior.progress < 1.0 => {
+            let below = fade_from_value(machine, prior, id, property, under);
+            blend_values(&below, &own, ease_fade(prior.progress))
+        }
+        _ => own,
+    }
 }
 
 /// Mix two values for a crossfade. Numbers, colors, gradients and matching

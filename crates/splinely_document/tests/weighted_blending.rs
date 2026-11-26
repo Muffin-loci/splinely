@@ -17,6 +17,7 @@ fn number(property: Property, value: f64) -> Track {
 }
 fn clip(id: &str, mode: BlendMode, weight: f64, tracks: Vec<Track>) -> Clip {
     Clip {
+        parameter: None,
         audio_cues: vec![],
         id: id.into(),
         name: String::new(),

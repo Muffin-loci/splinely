@@ -1407,7 +1407,7 @@ fn animation(project: &Project, full: bool, focus: Option<&str>) -> Value {
                 text.push_str(&format!(" → state {}", t.to));
             }
             if let Some(g) = &t.guard {
-                text.push_str(&format!(" if {} == {}", g.variable, g.equals));
+                text.push_str(&format!(" if {}", guard_text(g)));
             }
             if !actions.is_empty() {
                 text.push_str(&format!(": {}", actions.join("; ")));
@@ -1788,4 +1788,18 @@ mod tests {
         assert_eq!(region(1., 1., [0., 0., 10., 10.]), "upper-left");
         assert_eq!(region(5., 5., [0., 0., 10., 10.]), "centre");
     }
+}
+
+/// "wert == 3", "wert > 80 and wert <= 90".
+fn guard_text(g: &splinely_document::Guard) -> String {
+    let mut parts = vec![];
+    if let Some(e) = &g.equals {
+        parts.push(format!("{} == {e}", g.variable));
+    }
+    for (op, b) in [(">", g.gt), (">=", g.gte), ("<", g.lt), ("<=", g.lte)] {
+        if let Some(b) = b {
+            parts.push(format!("{} {op} {b}", g.variable));
+        }
+    }
+    parts.join(" and ")
 }

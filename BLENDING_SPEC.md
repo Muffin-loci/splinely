@@ -55,3 +55,13 @@ Node types (`type` tag; defaults omitted on save):
 **Not included.** No triangulated 2D blending, no inertialization/blend-out curves, no per-property masks, no tree-level events or sync markers, no state-machine nodes inside trees (machines drive trees through variables).
 
 Tests: `crates/splinely_document/tests/blend_trees.rs` (hand-computed pose, weights, context, validation, round trips), `runtime_parity.rs` (expected values), `crates/splinely_runtime/tests/trees_behaviors.rs`, `runtime/tests/blend-trees.test.cjs`, CLI `format_blend_cli.rs`, editor `blend_tree_ui` tests.
+
+# Parameter clips - additive schema 1 (0.7)
+
+`clip.parameter = {variable, min=0, max=1, smooth=0}`. Sample time `duration * clamp((p - min)/(max - min), 0, 1)`;
+`p` = the variable (smooth 0) or a critically damped spring with omega = 6.6 / smooth, stepped exactly:
+`x = p - target, e = exp(-omega dt), c = v + omega x, x' = (x + c dt) e, v' = (v - omega c dt) e`, snapped to the
+target below 1e-9 (relative). Initial p = the variable's initial value. Order: after the ordinary clip stack and its
+weighted flush, before blend trees, in document order, each with its own blend mode and weight. Stateless core:
+`EvaluationContext.parameters`. Tests: `crates/splinely_document/tests/parameters_guards.rs`,
+`crates/splinely_runtime/tests/parameters.rs`, `runtime/tests/parameters.test.cjs`.

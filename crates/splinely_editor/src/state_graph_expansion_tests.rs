@@ -83,10 +83,7 @@ fn structured_controls_do_not_mutate_untouched_advanced_values() {
     project
         .variables
         .insert("count".into(), serde_json::json!(2));
-    let mut guard = Some(Guard {
-        variable: "count".into(),
-        equals: serde_json::json!(2),
-    });
+    let mut guard = Some(Guard::equals("count", serde_json::json!(2)));
     let mut actions = vec![
         Action::SetVariable {
             name: "count".into(),
@@ -407,10 +404,7 @@ fn numeric_pending_input_does_not_leak_between_equal_valued_variables() {
     let mut project = Project::default();
     project.variables.insert("a".into(), serde_json::json!(1));
     project.variables.insert("b".into(), serde_json::json!(1));
-    let mut guard = Some(Guard {
-        variable: "a".into(),
-        equals: serde_json::json!(1),
-    });
+    let mut guard = Some(Guard::equals("a", serde_json::json!(1)));
     let frame = |guard: &mut Option<Guard>, events| {
         context.run(
             egui::RawInput {
@@ -465,7 +459,7 @@ fn numeric_pending_input_does_not_leak_between_equal_valued_variables() {
             egui::Event::Text("-".into()),
         ],
     );
-    assert_eq!(guard.as_ref().unwrap().equals, serde_json::json!(1));
+    assert_eq!(guard.as_ref().unwrap().equals, Some(serde_json::json!(1)));
     guard.as_mut().unwrap().variable = "b".into();
     let output = frame(&mut guard, vec![]);
     number_rect(&output);

@@ -30,6 +30,7 @@ pub mod plugin;
 mod primitives;
 mod project_file;
 mod render;
+pub use render::{encode_png, rasterize_svg};
 mod rig_edit;
 pub mod script;
 mod skin;
@@ -70,7 +71,7 @@ pub mod svg_effects {
     };
 }
 pub use browser_host::BrowserExportOptions;
-pub use follow::{blend_values, smooth_toward, StateFade};
+pub use follow::{blend_values, fade_from_value, smooth_toward, StateFade, MAX_FADE_CHAIN};
 pub use groups::group_rig_bone;
 pub use history::*;
 pub use ik::{IK_CCD_ITERATIONS, IK_ITERATIONS, IK_MAX_CHAIN, IK_MAX_CONSTRAINTS};

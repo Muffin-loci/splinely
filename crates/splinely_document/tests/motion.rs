@@ -67,6 +67,7 @@ fn curves_relative_closed_disconnected_and_zero_segments() {
 fn progress_tracks_states_explicit_overrides_and_source_animation() {
     let mut p = scene("M0 0 L100 0");
     p.clips.push(Clip {
+        parameter: None,
         audio_cues: vec![],
         id: "travel".into(),
         name: String::new(),
@@ -259,6 +260,7 @@ fn chord_limits_match_the_js_runtime() {
         easing: Easing::Linear,
     };
     p.clips.push(Clip {
+        parameter: None,
         audio_cues: vec![],
         id: "morph".into(),
         name: String::new(),
@@ -296,6 +298,7 @@ fn chord_budget_counts_segments_not_visible_length() {
     p.nodes[1].transform.scale_x = 1e-17;
     p.nodes[1].transform.scale_y = 1e-17;
     p.clips.push(Clip {
+        parameter: None,
         audio_cues: vec![],
         id: "grow".into(),
         name: String::new(),

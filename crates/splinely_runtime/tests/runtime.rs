@@ -16,6 +16,7 @@ fn fixture() -> Project {
         length: 10.0,
     });
     p.clips = vec![Clip {
+        parameter: None,
         audio_cues: vec![],
         id: "walk".into(),
         name: String::new(),
@@ -192,10 +193,7 @@ fn ordered_initial_entries_transitions_shared_guards_and_overrides() {
                 from: "a".into(),
                 to: "b".into(),
                 event: ev("go"),
-                guard: Some(Guard {
-                    variable: "flag".into(),
-                    equals: json!(true),
-                }),
+                guard: Some(Guard::equals("flag", json!(true))),
                 actions: vec![],
                 blend: 0.0,
                 after: None,

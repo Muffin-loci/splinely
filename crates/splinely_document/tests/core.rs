@@ -20,6 +20,7 @@ fn key(time: f64, value: f64) -> Keyframe {
 }
 fn clip() -> Clip {
     Clip {
+        parameter: None,
         audio_cues: vec![],
         id: "move".into(),
         name: "Move".into(),
@@ -69,10 +70,7 @@ fn machine() -> StateMachine {
                 name: "click".into(),
                 target: Some("box".into()),
             },
-            guard: Some(Guard {
-                variable: "open".into(),
-                equals: json!(false),
-            }),
+            guard: Some(Guard::equals("open", json!(false))),
             actions: vec![Action::PlayClip {
                 clip_id: "move".into(),
             }],
@@ -372,13 +370,13 @@ fn validates_state_references_and_typed_variables() {
         .guard
         .as_mut()
         .unwrap()
-        .equals = json!(1);
+        .equals = Some(json!(1));
     assert!(p.validate().is_err());
     p.state_machines[0].transitions[0]
         .guard
         .as_mut()
         .unwrap()
-        .equals = json!(false);
+        .equals = Some(json!(false));
     p.state_machines[0].states[1].on_enter[0] = Action::PlayAudio {
         asset_id: "missing".into(),
     };

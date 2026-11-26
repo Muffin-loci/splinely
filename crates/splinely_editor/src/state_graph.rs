@@ -682,10 +682,7 @@ mod tests {
                 name: "click".into(),
                 target: None,
             },
-            guard: Some(Guard {
-                variable: "ready".into(),
-                equals: serde_json::json!(true),
-            }),
+            guard: Some(Guard::equals("ready", serde_json::json!(true))),
             actions: vec![action],
             blend: 0.0,
             after: None,

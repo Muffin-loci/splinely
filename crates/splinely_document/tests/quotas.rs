@@ -66,6 +66,7 @@ fn keyframes_tracks_and_work_are_bounded() {
         })
         .collect();
     p.clips.push(Clip {
+        parameter: None,
         audio_cues: vec![],
         id: "c".into(),
         name: String::new(),
@@ -274,6 +275,7 @@ fn hostile_cross_references_validate_in_linear_time() {
         .collect();
     p.clips = (0..5_000)
         .map(|i| Clip {
+            parameter: None,
             audio_cues: vec![],
             id: format!("c{i}"),
             name: String::new(),

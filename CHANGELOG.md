@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.0
+
+Additive schema-1 fields; files without them load, evaluate and save exactly as before. Older players refuse
+files that use them (strict loading), so authoring tools keep a fallback (Spry `--ziel alt`).
+
+- **Any-state transitions**: `from: "*"` leaves every state except `to` (events and timers).
+- **Comparison guards**: `guard: {variable, equals?, gt?, gte?, lt?, lte?}`; every present condition must
+  hold; a present `equals: null` stays a condition.
+- **Parameter clips**: `clip.parameter: {variable, min, max, smooth}` - a number variable drives the clip's time;
+  `smooth > 0` follows the variable with a critically damped spring (exact steps, identical in Rust and JS), so a
+  new value starts from the value on screen. Always active, applied after the ordinary clip stack.
+- **Interrupted crossfades** continue from the pose on screen (`StateFade.prior`, chain of at most 4).
+- **Native runtime**: `setVariable` emits `variable.change` like the browser runtime; frames list `parameters`.
+- **CLI**: `render --input NAME=VALUE --then NAME=VALUE --sequence "a=1;a=2" --frames N [--duration S]` plays the
+  file in the native runtime and writes a strip (or one PNG per frame with `%d`).
+
 ## 0.6.0
 
 Three feature lines merged into one release. Older files keep loading through
