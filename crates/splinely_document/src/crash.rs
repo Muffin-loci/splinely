@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-pub const ISSUES_URL: &str = "https://github.com/olomumar/splinely/issues/new";
+pub const ISSUES_URL: &str = "https://github.com/Muffin-loci/splinely/issues/new";
 /// GitHub rejects very long URLs; stay well below its limit.
 const MAX_URL_LEN: usize = 7500;
 const MAX_BACKTRACE_LINES: usize = 40;
