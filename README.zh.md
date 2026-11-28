@@ -30,13 +30,13 @@ splinely-cli follow face.sply --target pupil --max 8 --strength 0.15 --smoothing
 
 只需对一个能使用终端的 AI 代理(例如 Claude Code)说:
 
-> 帮我安装 Splinely:https://raw.githubusercontent.com/olomumar/splinely/main/llms.txt
+> 帮我安装 Splinely:https://raw.githubusercontent.com/Muffin-loci/splinely/main/llms.txt
 
 [`llms.txt`](llms.txt) 说明了代理应如何从发布页下载合适的预编译包、校验校验和、解压到 `~/.local/opt`,然后使用 `splinely-cli` 工作。
 
 ## 快速开始
 
-**无需编译:** 每个 [发布版本](https://github.com/olomumar/splinely/releases/latest) 都附带 Linux 预编译包(`splinely-vX.Y.Z-x86_64-linux.tar.gz`,包含编辑器、CLI、查看器、运行时和 `libsplinely_runtime.so`)。安装说明:[docs/INSTALL-BINARIES.md](docs/INSTALL-BINARIES.md)。
+**无需编译:** 每个 [发布版本](https://github.com/Muffin-loci/splinely/releases/latest) 都附带 Linux 预编译包(`splinely-vX.Y.Z-x86_64-linux.tar.gz`,包含编辑器、CLI、查看器、运行时和 `libsplinely_runtime.so`)。安装说明:[docs/INSTALL-BINARIES.md](docs/INSTALL-BINARIES.md)。
 
 Windows x86_64(`.zip`)和 macOS Apple Silicon/Intel(`.tar.gz`)包**已配置,但未在真实硬件上测试**(仅在 Linux 上做了类型检查;二进制未签名/未公证)。详情:[docs/INSTALL-BINARIES.md](docs/INSTALL-BINARIES.md)。
 
@@ -54,7 +54,7 @@ sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libasound2-d
 ```
 
 ```sh
-git clone https://github.com/olomumar/splinely.git
+git clone https://github.com/Muffin-loci/splinely.git
 cd splinely
 cargo run -p splinely_editor --bin splinely
 # 不打开窗口直接导出:

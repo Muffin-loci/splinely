@@ -30,13 +30,13 @@ splinely-cli follow face.sply --target pupil --max 8 --strength 0.15 --smoothing
 
 Einem KI-Agenten mit Shell-Zugriff (z. B. Claude Code) einfach sagen:
 
-> Installiere mir Splinely: https://raw.githubusercontent.com/olomumar/splinely/main/llms.txt
+> Installiere mir Splinely: https://raw.githubusercontent.com/Muffin-loci/splinely/main/llms.txt
 
 Die [`llms.txt`](llms.txt) beschreibt, wie der Agent das passende fertige Paket aus den Releases lädt, die Prüfsumme kontrolliert, es nach `~/.local/opt` entpackt und danach mit `splinely-cli` arbeitet.
 
 ## Start
 
-**Ohne Kompilieren:** Fertige Linux-Pakete (`splinely-vX.Y.Z-x86_64-linux.tar.gz` mit Editor, CLI, Viewer, Runtime und `libsplinely_runtime.so`) liegen bei jedem [Release](https://github.com/olomumar/splinely/releases/latest). Installation: [docs/INSTALL-BINARIES.md](docs/INSTALL-BINARIES.md).
+**Ohne Kompilieren:** Fertige Linux-Pakete (`splinely-vX.Y.Z-x86_64-linux.tar.gz` mit Editor, CLI, Viewer, Runtime und `libsplinely_runtime.so`) liegen bei jedem [Release](https://github.com/Muffin-loci/splinely/releases/latest). Installation: [docs/INSTALL-BINARIES.md](docs/INSTALL-BINARIES.md).
 
 | Plattform | Paket | Status |
 |---|---|---|
@@ -60,7 +60,7 @@ sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libasound2-d
 ```
 
 ```sh
-git clone https://github.com/olomumar/splinely.git
+git clone https://github.com/Muffin-loci/splinely.git
 cd splinely
 cargo run -p splinely_editor --bin splinely
 # Export ohne Desktopfenster:

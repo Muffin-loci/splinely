@@ -6,7 +6,7 @@ resolver = "2"
 version = "0.7.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/olomumar/splinely"
+repository = "https://github.com/Muffin-loci/splinely"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
