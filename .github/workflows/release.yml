@@ -42,9 +42,9 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Splinely $TAG" --generate-notes
           gh release upload "$TAG" "$ARCHIVE" "$ARCHIVE.sha256" --clobber
 
-  # --- Windows and macOS packages (PLAN.md item 4) ---------------------------------------------
-  # Configured from Linux; these jobs have NOT run on GitHub and the packages have not been
-  # started on real Windows/macOS hardware. The Linux job above is unchanged.
+  # --- Windows package (PLAN.md item 4; no macOS packages) ------------------------------------
+  # Configured from Linux; this job has NOT run on GitHub before and the package has not been
+  # started on real Windows hardware. The Linux job above is unchanged.
 
   windows-x86_64:
     runs-on: windows-latest

@@ -90,10 +90,9 @@ jobs:
           path: ${{ runner.temp }}/browser-matrix-results/
           if-no-files-found: warn
 
-  # Windows and macOS (PLAN.md item 4). Compile-verified only so far: the same workspace was
-  # type-checked and clippy-clean from Linux for x86_64-pc-windows-gnu/-msvc (check only) and
-  # aarch64/x86_64-apple-darwin, but this job has NOT run on GitHub yet. Build and clippy block;
-  # the test step is non-blocking until it has been seen green on real Windows/macOS runners.
+  # Windows (PLAN.md item 4; macOS is not built). Compile-verified only so far: the same workspace was
+  # type-checked and clippy-clean from Linux for x86_64-pc-windows-gnu/-msvc (check only), but this job has NOT run on GitHub yet. Build and clippy block;
+  # the test step is non-blocking until it has been seen green on real Windows runners.
   # The Linux `check` job (fmt, scripts/check.sh with Node/Python) is unchanged.
   portable:
     name: build (${{ matrix.os }})
@@ -102,7 +101,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
