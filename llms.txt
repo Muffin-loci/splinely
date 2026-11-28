@@ -12,14 +12,14 @@ Prebuilt packages are attached to every GitHub release and run on Linux with
 glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+).
 
 1. Find the latest release tag:
-   `curl -fsSL https://api.github.com/repos/wasser-quest/splinely/releases/latest`
+   `curl -fsSL https://api.github.com/repos/olomumar/splinely/releases/latest`
    and read `tag_name` (for example `v0.3.0`).
 2. Download the asset and its checksum, verify, then unpack:
 
    ```sh
    VERSION=v0.3.0   # use the tag_name from step 1
    NAME="splinely-${VERSION}-x86_64-linux"
-   BASE="https://github.com/wasser-quest/splinely/releases/download/${VERSION}"
+   BASE="https://github.com/olomumar/splinely/releases/download/${VERSION}"
    curl -fLO "$BASE/$NAME.tar.gz" && curl -fLO "$BASE/$NAME.tar.gz.sha256"
    sha256sum -c "$NAME.tar.gz.sha256"
    mkdir -p ~/.local/opt && tar -xzf "$NAME.tar.gz" -C ~/.local/opt
@@ -45,8 +45,8 @@ glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+).
 - `bin/splinely-runtime`, `lib/libsplinely_runtime.so`, `include/splinely_runtime.h`:
   native runtime for embedding animations in other programs.
 - `LLM.md`, `CLI.md`, `prompts/splinely-author.md`: authoring guides.
-- SVG import (`import-svg`: text, gradients, data-URI images, structured report, limits, source/visual conflict state): https://github.com/wasser-quest/splinely/blob/main/docs/svg-import.md
-- Accessibility of the web player/SVG (`splinely-cli a11y`, `check` warning `interactive_without_label`; supported/unsupported/unverified): https://github.com/wasser-quest/splinely/blob/main/docs/accessibility.md
+- SVG import (`import-svg`: text, gradients, data-URI images, structured report, limits, source/visual conflict state): https://github.com/olomumar/splinely/blob/main/docs/svg-import.md
+- Accessibility of the web player/SVG (`splinely-cli a11y`, `check` warning `interactive_without_label`; supported/unsupported/unverified): https://github.com/olomumar/splinely/blob/main/docs/accessibility.md
 - `examples/`: sample projects and exported SVGs.
 
 ## Using it
@@ -79,10 +79,10 @@ glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+).
 
 ## Links
 
-- Plugins (editor + browser-runtime parts, trust model): https://github.com/wasser-quest/splinely/blob/main/docs/plugins.md
-- Behavior scripts (portable logic, sandbox limits): https://github.com/wasser-quest/splinely/blob/main/docs/behaviors.md
-- Blending, blend spaces and blend trees: https://github.com/wasser-quest/splinely/blob/main/BLENDING_SPEC.md
-- Repository: https://github.com/wasser-quest/splinely
-- Releases: https://github.com/wasser-quest/splinely/releases
-- CLI reference: https://github.com/wasser-quest/splinely/blob/main/CLI.md
-- LLM authoring guide: https://github.com/wasser-quest/splinely/blob/main/LLM.md
+- Plugins (editor + browser-runtime parts, trust model): https://github.com/olomumar/splinely/blob/main/docs/plugins.md
+- Behavior scripts (portable logic, sandbox limits): https://github.com/olomumar/splinely/blob/main/docs/behaviors.md
+- Blending, blend spaces and blend trees: https://github.com/olomumar/splinely/blob/main/BLENDING_SPEC.md
+- Repository: https://github.com/olomumar/splinely
+- Releases: https://github.com/olomumar/splinely/releases
+- CLI reference: https://github.com/olomumar/splinely/blob/main/CLI.md
+- LLM authoring guide: https://github.com/olomumar/splinely/blob/main/LLM.md

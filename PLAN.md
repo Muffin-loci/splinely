@@ -16,7 +16,7 @@ Splinely ist ein Vektor-Animationseditor in Rust. Projekte stehen in **`.sply`-D
 - Kein Netzwerk für die mitgelieferte Runtime. Eigener Code läuft nur nach ausdrücklicher Freigabe und ist keine Sandbox.
 - Der Editor startet leer und ist in sechs Sprachen verfügbar (de, en, es, fr, ja, zh).
 
-## Stand: Version 0.6.0
+## Stand: Version 0.7.0
 
 | Bereich | Umgesetzt |
 | --- | --- |

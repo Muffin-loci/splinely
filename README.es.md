@@ -30,13 +30,13 @@ splinely-cli follow face.sply --target pupil --max 8 --strength 0.15 --smoothing
 
 Basta con decirle a un agente de IA con acceso a la terminal (p. ej. Claude Code):
 
-> Instálame Splinely: https://raw.githubusercontent.com/wasser-quest/splinely/main/llms.txt
+> Instálame Splinely: https://raw.githubusercontent.com/olomumar/splinely/main/llms.txt
 
 [`llms.txt`](llms.txt) explica al agente cómo descargar el paquete precompilado adecuado de las releases, comprobar la suma de verificación, descomprimirlo en `~/.local/opt` y trabajar después con `splinely-cli`.
 
 ## Primeros pasos
 
-**Sin compilar:** cada [release](https://github.com/wasser-quest/splinely/releases/latest) incluye paquetes precompilados para Linux (`splinely-vX.Y.Z-x86_64-linux.tar.gz` con editor, CLI, visor, runtime y `libsplinely_runtime.so`). Instalación: [docs/INSTALL-BINARIES.md](docs/INSTALL-BINARIES.md).
+**Sin compilar:** cada [release](https://github.com/olomumar/splinely/releases/latest) incluye paquetes precompilados para Linux (`splinely-vX.Y.Z-x86_64-linux.tar.gz` con editor, CLI, visor, runtime y `libsplinely_runtime.so`). Instalación: [docs/INSTALL-BINARIES.md](docs/INSTALL-BINARIES.md).
 
 Windows x86_64 (`.zip`) y macOS Apple Silicon/Intel (`.tar.gz`) están **configurados, pero no probados en hardware real**: el código solo se ha comprobado a nivel de tipos desde Linux; los binarios no están firmados/notarizados. Detalles: [docs/INSTALL-BINARIES.md](docs/INSTALL-BINARIES.md).
 
@@ -54,7 +54,7 @@ sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libasound2-d
 ```
 
 ```sh
-git clone https://github.com/wasser-quest/splinely.git
+git clone https://github.com/olomumar/splinely.git
 cd splinely
 cargo run -p splinely_editor --bin splinely
 # Exportar sin ventana de escritorio:
