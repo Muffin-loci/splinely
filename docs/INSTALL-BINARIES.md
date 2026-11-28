@@ -7,12 +7,9 @@ fertige Pakete (jeweils mit `.sha256`-Datei):
 |---|---|---|
 | Linux x86_64 | `splinely-vX.Y.Z-x86_64-linux.tar.gz` | gebaut und getestet (Ubuntu 22.04, glibc 2.35+; Ubuntu 22.04+, Debian 12+, Fedora 36+ usw.) |
 | Windows x86_64 | `splinely-vX.Y.Z-x86_64-windows.zip` | **konfiguriert, nicht auf echter Hardware getestet** |
-| macOS Apple Silicon | `splinely-vX.Y.Z-aarch64-macos.tar.gz` | **konfiguriert, nicht auf echter Hardware getestet** |
-| macOS Intel | `splinely-vX.Y.Z-x86_64-macos.tar.gz` | **konfiguriert, nicht auf echter Hardware getestet** |
 
-> **Ehrlicher Stand (Windows/macOS):** Der Code wurde von Linux aus für
-> `x86_64-pc-windows-gnu`, `x86_64-pc-windows-msvc`, `aarch64-apple-darwin` und
-> `x86_64-apple-darwin` per `cargo check`/`cargo clippy -D warnings` typgeprüft
+> **Ehrlicher Stand (Windows):** Der Code wurde von Linux aus für
+> `x86_64-pc-windows-gnu` und `x86_64-pc-windows-msvc` per `cargo check`/`cargo clippy -D warnings` typgeprüft
 > (alle fünf Crates inkl. Editor und Viewer, auch die Tests). Es wurde dort **nichts gelinkt, gestartet oder
 > getestet**. Die Release-Jobs für diese Pakete (`.github/workflows/release.yml`) sind
 > geschrieben, aber noch nie auf GitHub gelaufen. Fehler beim ersten echten Lauf sind
@@ -57,34 +54,8 @@ Expand-Archive "$name.zip" -DestinationPath $env:LOCALAPPDATA\Programs
 - Die C-Bibliothek ist `lib\splinely_runtime.dll` (+ Importbibliothek `splinely_runtime.dll.lib`) mit `include\splinely_runtime.h`.
 - Die native Audiovorschau im Editor ruft `ffplay` auf; es muss im `PATH` liegen.
 
-## Installieren (macOS, ungetestet)
 
-```sh
-VERSION=$(curl -fsSL https://api.github.com/repos/Muffin-loci/splinely/releases/latest | sed -n 's/.*"tag_name": *"\(v[^"]*\)".*/\1/p')
-ARCH=$(uname -m); [ "$ARCH" = arm64 ] && ARCH=aarch64     # aarch64 = Apple Silicon, x86_64 = Intel
-NAME="splinely-${VERSION}-${ARCH}-macos"
-curl -fLO "https://github.com/Muffin-loci/splinely/releases/download/${VERSION}/${NAME}.tar.gz"
-curl -fLO "https://github.com/Muffin-loci/splinely/releases/download/${VERSION}/${NAME}.tar.gz.sha256"
-shasum -a 256 -c "${NAME}.tar.gz.sha256"
-mkdir -p ~/.local/opt && tar -xzf "${NAME}.tar.gz" -C ~/.local/opt
-export PATH="$HOME/.local/opt/${NAME}/bin:$PATH"
-splinely-cli --version
-```
-
-- **Gatekeeper:** Die Programme sind nur *ad-hoc* signiert (`codesign -s -`), **weder mit einer
-  Developer ID signiert noch notarisiert**. Mit `curl` geladene Dateien tragen keine
-  Quarantäne und starten normal. Wurde das Archiv im Browser geladen, blockiert macOS den
-  ersten Start; entferne die Markierung mit
-  `xattr -dr com.apple.quarantine ~/.local/opt/splinely-*` (oder Rechtsklick → Öffnen /
-  Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“).
-- Es gibt kein `.app`-Bundle: `bin/splinely` (Editor) startet aus dem Terminal. Der Viewer
-  nutzt WKWebView (Systemkomponente, nichts nachzuinstallieren).
-- Einstellungen, Plugins und Autosave liegen unter `~/Library/Application Support/splinely`.
-- Die C-Bibliothek ist `lib/libsplinely_runtime.dylib`.
-- Ein universelles Paket erzeugt man selbst mit `SPLINELY_UNIVERSAL=1 scripts/package-release.sh`
-  (lipo; wird nicht als Release-Asset veröffentlicht).
-
-## Inhalt (Linux; Windows/macOS siehe oben: `.exe` bzw. `.dylib`, Viewer ohne GTK)
+## Inhalt (Linux; Windows siehe oben: `.exe`, Viewer ohne GTK)
 
 | Datei | Zweck | Laufzeit-Abhängigkeiten |
 |---|---|---|
