@@ -1,6 +1,6 @@
 # Splinely ohne Kompilieren installieren
 
-Jedes [Release](https://github.com/wasser-quest/splinely/releases/latest) enthält
+Jedes [Release](https://github.com/olomumar/splinely/releases/latest) enthält
 fertige Pakete (jeweils mit `.sha256`-Datei):
 
 | Plattform | Paket | Status |
@@ -16,15 +16,15 @@ fertige Pakete (jeweils mit `.sha256`-Datei):
 > (alle fünf Crates inkl. Editor und Viewer, auch die Tests). Es wurde dort **nichts gelinkt, gestartet oder
 > getestet**. Die Release-Jobs für diese Pakete (`.github/workflows/release.yml`) sind
 > geschrieben, aber noch nie auf GitHub gelaufen. Fehler beim ersten echten Lauf sind
-> möglich – bitte als [Issue](https://github.com/wasser-quest/splinely/issues) melden.
+> möglich – bitte als [Issue](https://github.com/olomumar/splinely/issues) melden.
 
 ## Installieren (Linux)
 
 ```sh
-VERSION=$(curl -fsSL https://api.github.com/repos/wasser-quest/splinely/releases/latest | sed -n 's/.*"tag_name": *"\(v[^"]*\)".*/\1/p')
+VERSION=$(curl -fsSL https://api.github.com/repos/olomumar/splinely/releases/latest | sed -n 's/.*"tag_name": *"\(v[^"]*\)".*/\1/p')
 NAME="splinely-${VERSION}-x86_64-linux"
-curl -fLO "https://github.com/wasser-quest/splinely/releases/download/${VERSION}/${NAME}.tar.gz"
-curl -fLO "https://github.com/wasser-quest/splinely/releases/download/${VERSION}/${NAME}.tar.gz.sha256"
+curl -fLO "https://github.com/olomumar/splinely/releases/download/${VERSION}/${NAME}.tar.gz"
+curl -fLO "https://github.com/olomumar/splinely/releases/download/${VERSION}/${NAME}.tar.gz.sha256"
 sha256sum -c "${NAME}.tar.gz.sha256"
 mkdir -p ~/.local/opt && tar -xzf "${NAME}.tar.gz" -C ~/.local/opt
 export PATH="$HOME/.local/opt/${NAME}/bin:$PATH"   # dauerhaft: in ~/.bashrc eintragen
@@ -36,10 +36,10 @@ splinely-cli --version
 PowerShell:
 
 ```powershell
-$v = (Invoke-RestMethod https://api.github.com/repos/wasser-quest/splinely/releases/latest).tag_name
+$v = (Invoke-RestMethod https://api.github.com/repos/olomumar/splinely/releases/latest).tag_name
 $name = "splinely-$v-x86_64-windows"
-Invoke-WebRequest "https://github.com/wasser-quest/splinely/releases/download/$v/$name.zip" -OutFile "$name.zip"
-Invoke-WebRequest "https://github.com/wasser-quest/splinely/releases/download/$v/$name.zip.sha256" -OutFile "$name.zip.sha256"
+Invoke-WebRequest "https://github.com/olomumar/splinely/releases/download/$v/$name.zip" -OutFile "$name.zip"
+Invoke-WebRequest "https://github.com/olomumar/splinely/releases/download/$v/$name.zip.sha256" -OutFile "$name.zip.sha256"
 # Prüfsumme vergleichen (Ausgabe: True)
 (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower() -eq (Get-Content "$name.zip.sha256").Split(' ')[0]
 Expand-Archive "$name.zip" -DestinationPath $env:LOCALAPPDATA\Programs
@@ -60,11 +60,11 @@ Expand-Archive "$name.zip" -DestinationPath $env:LOCALAPPDATA\Programs
 ## Installieren (macOS, ungetestet)
 
 ```sh
-VERSION=$(curl -fsSL https://api.github.com/repos/wasser-quest/splinely/releases/latest | sed -n 's/.*"tag_name": *"\(v[^"]*\)".*/\1/p')
+VERSION=$(curl -fsSL https://api.github.com/repos/olomumar/splinely/releases/latest | sed -n 's/.*"tag_name": *"\(v[^"]*\)".*/\1/p')
 ARCH=$(uname -m); [ "$ARCH" = arm64 ] && ARCH=aarch64     # aarch64 = Apple Silicon, x86_64 = Intel
 NAME="splinely-${VERSION}-${ARCH}-macos"
-curl -fLO "https://github.com/wasser-quest/splinely/releases/download/${VERSION}/${NAME}.tar.gz"
-curl -fLO "https://github.com/wasser-quest/splinely/releases/download/${VERSION}/${NAME}.tar.gz.sha256"
+curl -fLO "https://github.com/olomumar/splinely/releases/download/${VERSION}/${NAME}.tar.gz"
+curl -fLO "https://github.com/olomumar/splinely/releases/download/${VERSION}/${NAME}.tar.gz.sha256"
 shasum -a 256 -c "${NAME}.tar.gz.sha256"
 mkdir -p ~/.local/opt && tar -xzf "${NAME}.tar.gz" -C ~/.local/opt
 export PATH="$HOME/.local/opt/${NAME}/bin:$PATH"
@@ -111,6 +111,6 @@ Exportierte SVGs laufen ohne Installation in jedem Browser.
 
 Einem LLM-Agenten mit Shell-Zugriff genügt der Satz:
 
-> Installiere mir Splinely: https://raw.githubusercontent.com/wasser-quest/splinely/main/llms.txt
+> Installiere mir Splinely: https://raw.githubusercontent.com/olomumar/splinely/main/llms.txt
 
 Die [`llms.txt`](../llms.txt) enthält die Installationsschritte und erklärt dem Agenten die Bedienung.

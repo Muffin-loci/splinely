@@ -30,13 +30,13 @@ splinely-cli follow face.sply --target pupil --max 8 --strength 0.15 --smoothing
 
 シェルを使える AI エージェント (Claude Code など) に次のように伝えるだけです:
 
-> Splinely をインストールして: https://raw.githubusercontent.com/wasser-quest/splinely/main/llms.txt
+> Splinely をインストールして: https://raw.githubusercontent.com/olomumar/splinely/main/llms.txt
 
 [`llms.txt`](llms.txt) には、リリースから適切なビルド済みパッケージをダウンロードし、チェックサムを確認して `~/.local/opt` に展開し、`splinely-cli` で作業する手順が書かれています。
 
 ## はじめに
 
-**コンパイル不要:** 各 [リリース](https://github.com/wasser-quest/splinely/releases/latest) に Linux 用のビルド済みパッケージ (`splinely-vX.Y.Z-x86_64-linux.tar.gz`、エディター・CLI・ビューアー・ランタイム・`libsplinely_runtime.so` 入り) があります。インストール方法: [docs/INSTALL-BINARIES.md](docs/INSTALL-BINARIES.md)。
+**コンパイル不要:** 各 [リリース](https://github.com/olomumar/splinely/releases/latest) に Linux 用のビルド済みパッケージ (`splinely-vX.Y.Z-x86_64-linux.tar.gz`、エディター・CLI・ビューアー・ランタイム・`libsplinely_runtime.so` 入り) があります。インストール方法: [docs/INSTALL-BINARIES.md](docs/INSTALL-BINARIES.md)。
 
 Windows x86_64 (`.zip`) と macOS Apple Silicon/Intel (`.tar.gz`) のパッケージは**設定済みですが、実機では未テスト**です(Linux からの型チェックのみ。バイナリは署名/公証なし)。詳細: [docs/INSTALL-BINARIES.md](docs/INSTALL-BINARIES.md)。
 
@@ -54,7 +54,7 @@ sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libasound2-d
 ```
 
 ```sh
-git clone https://github.com/wasser-quest/splinely.git
+git clone https://github.com/olomumar/splinely.git
 cd splinely
 cargo run -p splinely_editor --bin splinely
 # ウィンドウを開かずに書き出す:
