@@ -22,6 +22,7 @@ fn scene() -> Project {
 fn animate_rect(project: &mut Project, property: Property) {
     project.clips.push(Clip {
         audio_cues: vec![],
+        parameter: None,
         blend_mode: Default::default(),
         weight: 1.0,
         id: "rect-copy-1".into(),
