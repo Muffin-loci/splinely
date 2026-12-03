@@ -278,6 +278,7 @@ pub struct Editor {
     pending_open: Option<String>,
     machine_index: usize,
     state_graph: state_graph::StateGraph,
+    states_panel: state_graph::project_tools::StatesPanel,
     /// Behavior scripts compiled into a Bevy system for the preview (rebuilt when they change).
     behavior_host: Option<splinely_editor::behavior_ecs::BehaviorHost>,
     event_name: String,
@@ -438,6 +439,7 @@ impl Default for Editor {
             space_pan_used: false,
             machine_index: 0,
             state_graph: Default::default(),
+            states_panel: Default::default(),
             behavior_host: None,
             event_name: "click".into(),
             event_target: String::new(),
@@ -525,6 +527,18 @@ impl Editor {
             return;
         }
         self.autokey(&mut next);
+        // Moving states in the graph keeps the live preview where it is.
+        let layout_only = next.state_machines.len() == self.project.state_machines.len() && {
+            let mut same = next.clone();
+            for (a, b) in same
+                .state_machines
+                .iter_mut()
+                .zip(&self.project.state_machines)
+            {
+                a.layout = b.layout.clone();
+            }
+            same == self.project
+        };
         if let Err(error) = next.validate() {
             self.status = error.to_string();
             return;
@@ -543,9 +557,11 @@ impl Editor {
             self.record(next);
         }
         self.dirty = true;
-        self.machines.clear();
-        self.blend_preview = Default::default();
-        self.runtime_overrides.clear();
+        if !layout_only {
+            self.machines.clear();
+            self.blend_preview = Default::default();
+            self.runtime_overrides.clear();
+        }
     }
     fn record(&mut self, next: Project) {
         let size = serde_json::to_vec(&self.project)
@@ -615,6 +631,7 @@ impl Editor {
         self.text_draft = None;
         self.scene_cache = None;
         self.state_graph = Default::default();
+        self.states_panel = Default::default();
         self.path_drag = None;
         self.point_marquee = None;
         self.pen = None;

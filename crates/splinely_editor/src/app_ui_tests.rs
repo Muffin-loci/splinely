@@ -542,3 +542,89 @@ fn preview_hover_crossfades_states_and_followers_track_the_pointer() {
     editor.preview_pointer_moved(&scene, None);
     assert_eq!(editor.follow["look"], [0., 0.]);
 }
+
+fn states_frame(
+    editor: &mut Editor,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    ctx.style_mut(|style| style.animation_time = 0.);
+    ctx.run(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1400., 900.))),
+            events,
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| editor.states_ui(ui));
+        },
+    )
+}
+
+fn states_click(editor: &mut Editor, ctx: &egui::Context, label: &str) {
+    states_frame(editor, ctx, vec![]);
+    let output = states_frame(editor, ctx, vec![]);
+    let pos = texts(&output)
+        .into_iter()
+        .find(|(text, _)| text == label)
+        .unwrap_or_else(|| panic!("Missing UI control: {label}"))
+        .1;
+    for pressed in [true, false] {
+        states_frame(
+            editor,
+            ctx,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                },
+            ],
+        );
+    }
+    states_frame(editor, ctx, vec![]);
+}
+
+/// 0.8: the graph stays usable with a dirty JSON draft, its edits go through
+/// undo, and the draft is kept until the user picks a side.
+#[test]
+fn states_tab_edits_through_history_and_keeps_a_dirty_json_draft() {
+    let mut editor = Editor::default();
+    editor.project.state_machines.clear();
+    editor.project.followers.clear();
+    editor.project.variables.clear();
+    editor.machine_buffer = "[]".into();
+    editor.variables_buffer = "{}".into();
+    let ctx = egui::Context::default();
+    let texts_of = |editor: &mut Editor| {
+        let output = states_frame(editor, &ctx, vec![]);
+        texts(&output).into_iter().map(|t| t.0).collect::<Vec<_>>()
+    };
+    assert!(texts_of(&mut editor).contains(&"Noch keine Zustandsmaschine".to_string()));
+    states_click(&mut editor, &ctx, "+ Neue Maschine");
+    assert_eq!(editor.project.state_machines.len(), 1);
+    assert_eq!(editor.project.state_machines[0].initial, "start");
+    editor.machine_buffer = "[{ dirty draft".into();
+    let shown = texts_of(&mut editor);
+    assert!(shown.contains(&"JSON-Entwurf übernehmen".to_string()));
+    assert!(shown.contains(&"Variablen".to_string()));
+    let before = editor.project.clone();
+    states_click(&mut editor, &ctx, "+ Zustand");
+    let machine = &editor.project.state_machines[0];
+    assert_eq!(machine.states.len(), 2);
+    assert_eq!(machine.states[1].id, "zustand-1");
+    assert!(machine.layout.contains_key("zustand-1"));
+    assert_eq!(editor.machine_buffer, "[{ dirty draft");
+    assert!(editor.history.undo(&mut editor.project));
+    assert_eq!(editor.project.state_machines, before.state_machines);
+    states_click(&mut editor, &ctx, "JSON-Entwurf verwerfen");
+    assert!(editor.machine_source_clean());
+    // Variables table: "+ Variable" adds a number variable.
+    states_click(&mut editor, &ctx, "+ Variable");
+    assert_eq!(
+        editor.project.variables.get("wert"),
+        Some(&serde_json::json!(0))
+    );
+}
