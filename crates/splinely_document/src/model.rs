@@ -730,6 +730,10 @@ pub struct StateMachine {
     pub states: Vec<State>,
     #[serde(default)]
     pub transitions: Vec<Transition>,
+    /// Editor-only graph positions (`state id` or `"*"` → `[x, y]`). Ignored by
+    /// both runtimes; omitted when empty (0.8).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub layout: BTreeMap<String, [f64; 2]>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -61,6 +61,7 @@ fn simultaneous_boundaries_are_queued_before_nested_emits() {
             blend: 0.0,
             after: None,
         }],
+        layout: Default::default(),
     });
     let out = Runtime::new(p).unwrap().tick(1.0).unwrap();
     let events: Vec<_> = out

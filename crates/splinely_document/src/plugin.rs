@@ -1125,6 +1125,7 @@ fn apply_behavior(
             blend: 0.0,
             after: None,
         }],
+        layout: Default::default(),
     });
     if let Some(label) = &spec.label {
         let node = editable_selection(next, Some(&node_id))?;

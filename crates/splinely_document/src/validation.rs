@@ -404,6 +404,13 @@ impl Project {
                 exists(&m.initial),
                 format!("machine {}: missing initial state", m.id),
             )?;
+            for (key, [x, y]) in &m.layout {
+                require(
+                    (exists(key) || key == ANY_STATE)
+                        && [x, y].iter().all(|v| v.is_finite() && v.abs() <= 10_000_000.0),
+                    format!("machine {}: layout needs a state (or \"*\") and finite positions within +/-10000000", m.id),
+                )?;
+            }
             for s in &m.states {
                 for o in &s.overrides {
                     self.validate_property_in(&index, &o.node_id, o.property, &o.value)?;

@@ -163,6 +163,7 @@ fn ordered_initial_entries_transitions_shared_guards_and_overrides() {
                 blend: 0.0,
                 after: None,
             }],
+            layout: Default::default(),
         },
         StateMachine {
             id: "second".into(),
@@ -198,6 +199,7 @@ fn ordered_initial_entries_transitions_shared_guards_and_overrides() {
                 blend: 0.0,
                 after: None,
             }],
+            layout: Default::default(),
         },
     ];
     let mut r = Runtime::new(p).unwrap();
@@ -265,6 +267,7 @@ fn segmented_callbacks_start_clips_and_fades_mid_tick() {
             blend: 0.0,
             after: None,
         }],
+        layout: Default::default(),
     });
     let mut r = Runtime::new(p).unwrap();
     r.execute(Request::Schedule {
@@ -402,6 +405,7 @@ fn invalid_requests_and_cycles_roll_back() {
             blend: 0.0,
             after: None,
         }],
+        layout: Default::default(),
     });
     let mut r = Runtime::new(p).unwrap();
     let before = serde_json::to_value(r.evaluate().unwrap()).unwrap();
@@ -481,6 +485,7 @@ fn override_clips_reject_fades_and_initial_cycles_are_bounded() {
             blend: 0.0,
             after: None,
         }],
+        layout: Default::default(),
     });
     assert_eq!(Runtime::new(p).unwrap_err().0, "event drain limit exceeded");
 }

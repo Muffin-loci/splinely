@@ -278,6 +278,7 @@ mod tests {
                 })
                 .into(),
             transitions: vec![],
+            layout: Default::default(),
         });
         f.when = Some(FollowCondition {
             machine: "mood".into(),

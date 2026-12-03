@@ -117,6 +117,7 @@ fn clip_state_explicit_precedence_and_single_attachment() {
             announce: None,
         }],
         transitions: vec![],
+        layout: Default::default(),
     });
     p.clips.push(Clip {
         parameter: None,

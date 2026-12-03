@@ -228,6 +228,7 @@ pub(super) fn machine_candidate(
             blend: 0.0,
             after: None,
         }],
+        layout: Default::default(),
     });
     validated(next)
 }
