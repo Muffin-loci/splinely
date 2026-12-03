@@ -16,17 +16,18 @@ Splinely ist ein Vektor-Animationseditor in Rust. Projekte stehen in **`.sply`-D
 - Kein Netzwerk für die mitgelieferte Runtime. Eigener Code läuft nur nach ausdrücklicher Freigabe und ist keine Sandbox.
 - Der Editor startet leer und ist in sechs Sprachen verfügbar (de, en, es, fr, ja, zh).
 
-## Stand: Version 0.7.0
+## Stand: Version 0.8.0
 
 | Bereich | Umgesetzt |
 | --- | --- |
+| Neu in 0.8.0 | Zustandseditor für Menschen: großer Graph mit Verschieben/Zoomen, gebogene Pfeile mit Klartext („bei Klick, wenn punkte ≥ 3“), Kasten „von jedem Zustand“, Umbenennen/Löschen direkt im Graphen, Karte „Was dieser Zustand tut“, Variablen als Tabelle, Maschinen anlegen/umbenennen/löschen, JSON nur noch unter „Für Profis“; Positionen im optionalen Feld `stateMachine.layout` (siehe `CHANGELOG.md`) |
 | Neu in 0.6.0 | n-Bone-IK-Ketten, Mesh-Skinning, Figuren samt Skelett verschieben, SVG-Import mit Masken/Filtern/Bildern, Morphing mit Topologiewechsel, Blend-Trees, Verhaltensskripte, Migrationen, zentrale Quotentabelle (siehe `CHANGELOG.md`) |
 | Dokument & Bearbeitung | Rechteck, Kreis, Text, Pfade, Polygon/Stern/Linie, Gruppen, Ebenen, Undo/Redo-Verlauf, Autosave mit Wiederherstellung, Hilfslinien, Raster/Snapping, boolesche Operationen, Text in Pfad, SVG-Vektorimport (begrenzt) |
 | Prüfungen & Kompatibilität (0.5.2) | `check` zählt State-Overrides und `setProperty`-Aktionen als Animation (keine falschen „nie sichtbar“-Hinweise mehr); unbekannte Felder melden, dass die Datei aus einer neueren Splinely-Version stammen kann |
 | Gruppen-Animation (0.5.1) | `keyframe`, `on --state/--set` und `follow` animieren Gruppen direkt (x, y, Drehung um die Mitte) über ein verstecktes Bone-Rig (`groups[].rig`); Browser- und native Runtime unterstützen `set` auf Gruppen |
 | Bewegungspfade | Optionale `motionPath`-Bindung an einen Pfad, animierbarer `motionProgress` 0–1, optionale Tangentenausrichtung; gemeinsamer Rust-Kern, Browser-Runtime, Inspektor/Zeitleiste/Auto-Key, CLI `motion-path` und Übersetzungen in allen sechs UI-Sprachen |
 | Animation | Clips, Tracks, Keyframes (einfügen, verschieben, **kopieren/einfügen**, löschen), Easing, Zwiebelhaut, Auto-Key, Pfad-Morphing, animierte Verläufe, gewichtete und additive Clips mit Fades, 2D-Blend-Spaces, Knochen mit Zwei-Bone-IK |
-| Zustandsmaschinen | Mehrere parallele Maschinen, Guards, Variablen, Aktionen, **Überblendung zwischen Zuständen** (auch mehrere Maschinen gleichzeitig), **Timer-Übergänge** (`after`), **Exit-Aktionen**, visueller Zustandsgraph mit Drag-Verbindungen, Auto-Layout und strukturierten Guards/Aktionen, Vorschau mit Klick **und Hover** |
+| Zustandsmaschinen | Mehrere parallele Maschinen, Guards, Variablen, Aktionen, **Überblendung zwischen Zuständen** (auch mehrere Maschinen gleichzeitig), **Timer-Übergänge** (`after`), **Exit-Aktionen**, visueller Zustandsgraph (0.8: Zoom/Verschieben, gespeicherte Positionen, Klartext-Pfeile, Umbenennen/Löschen, Variablentabelle) mit Drag-Verbindungen, Auto-Layout und strukturierten Guards/Aktionen, Vorschau mit Klick **und Hover** |
 | Interaktion | Klick, Doppelklick, Pointer rein/raus/bewegen, Drag, Mausrad, Tastatur; **Mausverfolgung** (Versatz oder Drehung, Maximum, Stärke, Glättung, nur in bestimmten Zuständen) – alles kombinierbar |
 | Audio | Eingebettete Assets, globale und Clip-Cues, `playAudio`, Freigabe per Nutzergeste, native ffplay-Vorschau, Größenanzeige, optionaler Export mit externen Dateien |
 | Runtimes | Browser-Runtime (im Web-Player), native Rust-Runtime mit C-ABI und JSON-Zeilenprozess, Desktop-Viewer; **reduzierte Bewegung** wird beachtet |

@@ -3959,7 +3959,7 @@ dependencies = [
 
 [[package]]
 name = "splinely-cli"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "base64",
  "clap",
@@ -3974,7 +3974,7 @@ dependencies = [
 
 [[package]]
 name = "splinely_document"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gif 0.14.2",
  "image-webp",
@@ -3990,7 +3990,7 @@ dependencies = [
 
 [[package]]
 name = "splinely_editor"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "base64",
  "bevy_ecs",
@@ -4006,7 +4006,7 @@ dependencies = [
 
 [[package]]
 name = "splinely_native_plugin"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "libloading",
  "serde",
@@ -4017,7 +4017,7 @@ dependencies = [
 
 [[package]]
 name = "splinely_runtime"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4026,7 +4026,7 @@ dependencies = [
 
 [[package]]
 name = "splinely_viewer"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "base64",
  "clap",
