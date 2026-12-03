@@ -528,17 +528,26 @@ impl Editor {
         }
         self.autokey(&mut next);
         // Moving states in the graph keeps the live preview where it is.
-        let layout_only = next.state_machines.len() == self.project.state_machines.len() && {
-            let mut same = next.clone();
-            for (a, b) in same
+        let layout_only = next.state_machines.len() == self.project.state_machines.len()
+            && next
                 .state_machines
-                .iter_mut()
+                .iter()
                 .zip(&self.project.state_machines)
-            {
-                a.layout = b.layout.clone();
-            }
-            same == self.project
-        };
+                .all(|(a, b)| {
+                    a.id == b.id
+                        && a.initial == b.initial
+                        && a.states == b.states
+                        && a.transitions == b.transitions
+                })
+            && {
+                // Compare the rest without cloning (projects can be large).
+                let machines = std::mem::take(&mut next.state_machines);
+                let old = std::mem::take(&mut self.project.state_machines);
+                let same = next == self.project;
+                next.state_machines = machines;
+                self.project.state_machines = old;
+                same
+            };
         if let Err(error) = next.validate() {
             self.status = error.to_string();
             return;

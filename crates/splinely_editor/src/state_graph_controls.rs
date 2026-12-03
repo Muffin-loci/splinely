@@ -42,13 +42,17 @@ fn picker(
 
 /// Node ids with display names; equal names get the id appended.
 pub(super) fn node_choices(project: &Project) -> Vec<(String, String)> {
+    let mut names: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for n in &project.nodes {
+        *names.entry(n.name.as_str()).or_default() += 1;
+    }
     project
         .nodes
         .iter()
         .map(|n| {
             let label = if n.name.is_empty() {
                 n.id.clone()
-            } else if project.nodes.iter().filter(|m| m.name == n.name).count() > 1 {
+            } else if names[n.name.as_str()] > 1 {
                 format!("{} ({})", n.name, n.id)
             } else {
                 n.name.clone()
