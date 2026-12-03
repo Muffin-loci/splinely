@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.8.0
+
+The state editor is made for people now, not for machines. One additive, optional schema-1 field; files
+without it load, evaluate and save exactly as before, and both runtimes ignore it.
+
+- **State graph per machine**: fills the States tab (at least 420 px), pan by dragging empty space or with the
+  middle mouse button, zoom with the wheel or a pinch at the pointer, "Alles zeigen" fits everything.
+- **Readable arrows**: curved arrows labelled in plain language ("bei Klick, wenn punkte ≥ 3 · 0,2 s Überblendung",
+  "nach 2 s"); parallel and opposite arrows get their own lanes, self-transitions are loops. The start state is marked
+  ▶, the live preview's current state glows.
+- **Any-state transitions** (`from: "*"`) start at a "von jedem Zustand" box; "*" can be chosen as the source.
+- **Direct editing**: double-click renames a state (typed names become valid ids, transitions, start, layout and
+  followers follow), right-click menus, delete with an in-app confirmation, connect by dragging or with
+  "Übergang von hier", keyboard (Tab, arrows, Enter, F2, Delete, Esc). Edits apply as soon as they are valid; each
+  gesture is one undo step.
+- **"Was dieser Zustand tut"**: per-state card with property changes (form names, only properties the form has,
+  typed values), entry/exit actions and the screen-reader announcement; transitions get an event picker, simple
+  comparison guards (=, >, ≥, <, ≤) and an order control.
+- **Variables table** (Ja/Nein, Zahl, Text; renaming updates guards, actions, parameter clips, blend spaces and blend
+  trees; a variable in use cannot be deleted) and **machines** can be created, renamed and deleted.
+- **JSON for experts**: the raw JSON sits collapsed under "Für Profis: JSON"; a differing draft no longer locks the
+  graph – the editor says so and lets you choose which version wins.
+- **`stateMachine.layout`**: optional `{stateId | "*": [x, y]}` with the editor's graph positions, omitted when empty,
+  validated (known state, finite, ±10000000), kept in JSON and `.sply`. The editor writes it once a state is moved or
+  arranged. Splinely 0.7 and older refuse such files (strict loading); browser runtimes of any version ignore it.
+
 ## 0.7.0
 
 Additive schema-1 fields; files without them load, evaluate and save exactly as before. Older players refuse
