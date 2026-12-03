@@ -168,6 +168,7 @@ fn mixed_boundaries_playback_priority_and_overrides() {
             announce: None,
         }],
         transitions: vec![],
+        layout: Default::default(),
     });
     near(p.evaluate(0.0).unwrap()[0].transform.x, 50.0);
     let context = EvaluationContext {
@@ -363,6 +364,7 @@ fn action_project(action: Action) -> Project {
             announce: None,
         }],
         transitions: vec![],
+        layout: Default::default(),
     });
     p
 }
@@ -518,6 +520,7 @@ fn parallel_walking_jumping_states_keep_scroll_and_sparse_jump_baseline() {
                 announce: None,
             }],
             transitions: vec![],
+            layout: Default::default(),
         },
         StateMachine {
             id: "runner".into(),
@@ -564,6 +567,7 @@ fn parallel_walking_jumping_states_keep_scroll_and_sparse_jump_baseline() {
                     after: None,
                 },
             ],
+            layout: Default::default(),
         },
     ];
     let original = p.to_json().unwrap();

@@ -478,6 +478,7 @@ fn native_completion_actions_are_segmented_and_parallel_machines_keep_scrolling(
                 } else {
                     vec![]
                 },
+                layout: Default::default(),
             });
         }
         e.dispatch_events(None);
@@ -552,6 +553,7 @@ fn manual_completion_dispatches_timeline_before_remaining_fade() {
             blend: 0.0,
             after: None,
         }],
+        layout: Default::default(),
     });
     e.project.validate().unwrap();
     e.dispatch_events(None);

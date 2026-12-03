@@ -611,6 +611,7 @@ mod tests {
                 announce: None,
             }],
             transitions: vec![],
+            layout: Default::default(),
         });
         project
     }

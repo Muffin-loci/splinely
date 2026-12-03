@@ -143,6 +143,7 @@ fn states_transitions_and_actions_are_bounded() {
             })
             .collect(),
         transitions: vec![],
+        layout: Default::default(),
     });
     assert!(quota_error(&p).contains("states"));
 }

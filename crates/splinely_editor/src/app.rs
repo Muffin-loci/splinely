@@ -163,6 +163,7 @@ pub fn demo() -> Project {
             blend: 0.0,
             after: None,
         }],
+        layout: Default::default(),
     });
     p
 }

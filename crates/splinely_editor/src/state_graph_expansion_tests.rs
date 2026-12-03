@@ -15,6 +15,7 @@ fn machine() -> StateMachine {
             })
             .collect(),
         transitions: vec![],
+        layout: Default::default(),
     }
 }
 

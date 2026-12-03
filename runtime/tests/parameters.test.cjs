@@ -62,3 +62,17 @@ test('any-state excludes the target; comparison guards need numbers',()=>{
   ];
   for(const edit of bad){const q=clone(fixture);edit(q);assert.throws(()=>{const m=mount(q);if(!m.f.diagnostics.length && edit!==bad[0])throw new Error('accepted');m.f.machine('farbe');if(edit===bad[0]){m.f.variable('wert').set(3);if(m.f.diagnostics.some(d=>/Unsupported guard/.test(d.message)))throw new Error('rejected at run time');}});}
 });
+test('0.8 editor layout on a machine is ignored by the browser runtime',()=>{
+  const plain=mount(clone(fixture));
+  const p=clone(fixture);
+  p.stateMachines[0].layout=Object.fromEntries(p.stateMachines[0].states.map((s,i)=>[s.id,[20+i*240,40]]));
+  p.stateMachines[0].layout['*']=[-200,40];
+  const placed=mount(p);
+  for(const v of [82,20,64]){
+    plain.f.variable('wert').set(v);placed.f.variable('wert').set(v);
+    for(let i=0;i<20;i++){plain.f.tick(1/60);placed.f.tick(1/60);}
+    assert.equal(placed.f.machine('farbe').state,plain.f.machine('farbe').state);
+  }
+  assert.deepEqual(placed.f.diagnostics.map(e=>e.message),[]);
+  plain.f.destroy();placed.f.destroy();
+});

@@ -497,6 +497,7 @@ fn preview_hover_crossfades_states_and_followers_track_the_pointer() {
             blend: 1.0,
             after: None,
         }],
+        layout: Default::default(),
     });
     p.followers.push(Follower {
         id: "look".into(),

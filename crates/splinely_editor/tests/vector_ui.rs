@@ -119,6 +119,7 @@ fn deletion_rejects_event_targets() {
             blend: 0.0,
             after: None,
         }],
+        layout: Default::default(),
     });
     let before = project.clone();
     assert!(

@@ -77,6 +77,7 @@ fn machine() -> StateMachine {
             blend: 0.0,
             after: None,
         }],
+        layout: Default::default(),
     }
 }
 fn asset() -> AudioAsset {
