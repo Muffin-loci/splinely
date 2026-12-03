@@ -565,11 +565,9 @@ impl Editor {
                 ..Default::default()
             });
         egui::CollapsingHeader::new(tr("Neue Zustandsmaschine · geführt"))
-            .default_open(true)
+            .default_open(self.project.state_machines.is_empty())
             .show(ui, |ui| {
-                let clean = self.machine_source_clean();
-                if !clean { ui.small(tr("Zuerst Zustands-JSON übernehmen oder Entwurf neu laden. Dein JSON-Entwurf bleibt erhalten.")); }
-                ui.add_enabled_ui(clean, |ui| {
+                ui.scope(|ui| {
                     ui.small(tr("1 Zwei Zustands-IDs und Anfang wählen"));
                     ui.small(tr("IDs: A–Z / a–z oder _ am Anfang; danach auch Ziffern, _ - .; keine Leerzeichen / Umlaute."));
                     ui.horizontal(|ui| {
@@ -602,9 +600,8 @@ impl Editor {
                         let machine_id = self.new_id("machine");
                         match animation_assistant::machine_candidate(&self.project, &machine_id, &draft) {
                             Ok(next) => {
-                                self.commit(next);
+                                self.commit_states(next);
                                 self.machine_index = self.project.state_machines.len().saturating_sub(1);
-                                self.machine_buffer = serde_json::to_string_pretty(&self.project.state_machines).unwrap();
                             }
                             Err(error) => self.status = error,
                         }
@@ -1122,92 +1119,192 @@ impl Editor {
     }
 
     pub(super) fn states_ui(&mut self, ui: &mut egui::Ui) {
-        ui.heading(tr("Zustände"));
-        ui.small(tr("Reaktionen gestalten: Vorschau aktivieren und eine Form anklicken – oder unten ein Ereignis senden."))
-            .on_hover_text(tr("JSON-Änderungen werden erst beim Übernehmen validiert. Native Vorschau: Eigenschaften und Clips. Zustands-Audio im Viewer/Browser; Cue-Audio: native Vorschau für globale und Clip-Cues."));
-        self.machine_assistant_ui(ui);
-        self.followers_ui(ui);
-        ui.horizontal(|ui| {
-            if ui.button(tr("Zustands-JSON übernehmen")).clicked() {
-                match serde_json::from_str::<Vec<StateMachine>>(&self.machine_buffer) {
-                    Ok(machines) => {
-                        let mut p = self.project.clone();
-                        p.state_machines = machines;
-                        self.commit(p);
-                    }
-                    Err(e) => self.status = trf("Maschinen-JSON: {e}", &[format!("{e}")]),
-                }
-            }
-            if ui.button(tr("Entwurf neu laden")).clicked() {
-                self.machine_buffer =
-                    serde_json::to_string_pretty(&self.project.state_machines).unwrap();
-            }
+        use state_graph::project_tools;
+        ui.horizontal_wrapped(|ui| {
+            ui.heading(tr("Zustände"));
+            ui.small(tr("Ein Zustand beschreibt, wie etwas gerade aussieht (z. B. „Ruhe“, „Gedrückt“). Pfeile zeigen, wann es in einen anderen Zustand wechselt."))
+                .on_hover_text(tr("Native Vorschau: Eigenschaften und Clips. Zustands-Audio im Viewer/Browser; Cue-Audio: native Vorschau für globale und Clip-Cues."));
         });
-        ui.collapsing(tr("Variablen-JSON (Werte für Bedingungen)"), |ui| {
-            ui.add(
-                egui::TextEdit::multiline(&mut self.variables_buffer)
-                    .code_editor()
-                    .desired_width(f32::INFINITY),
-            );
-            if ui.button(tr("Variablen übernehmen")).clicked() {
-                match serde_json::from_str(&self.variables_buffer) {
-                    Ok(variables) => {
-                        let mut p = self.project.clone();
-                        p.variables = variables;
-                        self.commit(p);
-                    }
-                    Err(e) => self.status = trf("Variablen-JSON: {e}", &[format!("{e}")]),
-                }
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.label(tr("Ereignis:"));
-            ui.text_edit_singleline(&mut self.event_name);
-            ui.label(tr("Ziel-ID (optional)"));
-            ui.text_edit_singleline(&mut self.event_target);
-            if ui.button(tr("Senden")).clicked() {
-                self.send_event(
-                    self.event_name.clone(),
-                    if self.event_target.is_empty() {
-                        None
-                    } else {
-                        Some(self.event_target.clone())
-                    },
-                );
-            }
-            if ui.button(tr("Vorschau zurücksetzen")).clicked() {
-                self.reset_preview_motion();
-                self.machines.clear();
-                self.blend_preview = Default::default();
-                self.runtime_overrides.clear();
-                self.event_log.clear();
-                self.time = 0.;
-                self.playing = false;
-            }
-        });
-        ui.horizontal(|ui| {
-            for (i, machine) in self.project.state_machines.iter().enumerate() {
-                ui.selectable_value(&mut self.machine_index, i, &machine.id);
-            }
-        });
-        let buffer_clean = serde_json::from_str::<Vec<StateMachine>>(&self.machine_buffer)
-            .is_ok_and(|machines| machines == self.project.state_machines);
-        if !buffer_clean {
-            ui.label(tr("Vor der Graphbearbeitung Zustands-JSON übernehmen oder neu laden. Dein Entwurf bleibt erhalten."));
+        let mut index = self.machine_index;
+        if let Some(next) = project_tools::machine_bar_ui(
+            ui,
+            &self.project,
+            &mut index,
+            &mut self.states_panel.machines,
+        ) {
+            self.commit_states(next);
         }
-        let next = ui
-            .add_enabled_ui(buffer_clean, |ui| {
-                self.state_graph.show(ui, &self.project, self.machine_index)
-            })
-            .inner;
-        if let Some(next) = next {
-            self.commit(next);
+        self.machine_index = index;
+        self.json_conflict_ui(ui);
+        let active = self
+            .project
+            .state_machines
+            .get(self.machine_index)
+            .and_then(|m| self.machines.iter().find(|i| i.machine_id == m.id))
+            .map(|i| i.current_state.clone());
+        let has_machine = self.state_graph.sync(&self.project, self.machine_index);
+        egui::SidePanel::right("state_details")
+            .resizable(true)
+            .default_width(380.)
+            .width_range(260.0..=720.0)
+            .show_inside(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("state_details_scroll")
+                    .show(ui, |ui| self.state_details_ui(ui, has_machine));
+            });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show_inside(ui, |ui| {
+                if has_machine {
+                    self.state_graph
+                        .canvas_ui(ui, &self.project, active.as_deref());
+                    if !self.state_graph.pending_error().is_empty() {
+                        let error = self.state_graph.pending_error().to_string();
+                        ui.horizontal_wrapped(|ui| {
+                            ui.colored_label(
+                                egui::Color32::LIGHT_RED,
+                                trf("Noch nicht übernommen: {}", &[error]),
+                            );
+                            if ui.button(tr("Änderung verwerfen")).clicked() {
+                                self.state_graph.discard();
+                            }
+                        });
+                    }
+                } else {
+                    ui.add_space(24.);
+                    ui.vertical_centered(|ui| {
+                        ui.heading(tr("Noch keine Zustandsmaschine"));
+                        ui.label(tr("Lege oben mit „+ Neue Maschine“ eine an – oder rechts mit dem geführten Assistenten."));
+                    });
+                }
+            });
+        if let Some(next) = self.state_graph.apply(&self.project, self.machine_index) {
+            self.commit_states(next);
+        }
+    }
+
+    /// Commit a States-tab change; a clean JSON draft follows the project,
+    /// a dirty one is kept for the user to decide.
+    fn commit_states(&mut self, next: Project) {
+        let clean = self.machine_source_clean();
+        let variables_clean = self.variables_source_clean();
+        self.commit(next);
+        if clean {
             self.machine_buffer =
                 serde_json::to_string_pretty(&self.project.state_machines).unwrap();
         }
+        if variables_clean {
+            self.variables_buffer = serde_json::to_string_pretty(&self.project.variables).unwrap();
+        }
+    }
+
+    fn variables_source_clean(&self) -> bool {
+        serde_json::from_str::<std::collections::BTreeMap<String, serde_json::Value>>(
+            &self.variables_buffer,
+        )
+        .is_ok_and(|v| v == self.project.variables)
+    }
+
+    /// When the JSON drafts differ from the project, say so and let the user
+    /// choose which version wins. The graph stays usable either way.
+    fn json_conflict_ui(&mut self, ui: &mut egui::Ui) {
+        let machines = !self.machine_source_clean();
+        let variables = !self.variables_source_clean();
+        if !machines && !variables {
+            return;
+        }
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.colored_label(
+                egui::Color32::from_rgb(235, 165, 35),
+                tr("Der JSON-Entwurf unter „Für Profis: JSON“ weicht vom Projekt ab. Graph und Tabellen zeigen das Projekt."),
+            );
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .button(tr("JSON-Entwurf übernehmen"))
+                    .on_hover_text(tr("Der JSON-Entwurf ersetzt Maschinen und Variablen im Projekt."))
+                    .clicked()
+                {
+                    self.apply_json_drafts(machines, variables);
+                }
+                if ui
+                    .button(tr("JSON-Entwurf verwerfen"))
+                    .on_hover_text(tr("Das Projekt gewinnt; der JSON-Text wird neu geladen."))
+                    .clicked()
+                {
+                    self.machine_buffer =
+                        serde_json::to_string_pretty(&self.project.state_machines).unwrap();
+                    self.variables_buffer =
+                        serde_json::to_string_pretty(&self.project.variables).unwrap();
+                }
+            });
+        });
+    }
+
+    fn apply_json_drafts(&mut self, machines: bool, variables: bool) {
+        let mut p = self.project.clone();
+        if machines {
+            match serde_json::from_str::<Vec<StateMachine>>(&self.machine_buffer) {
+                Ok(mut parsed) => {
+                    // Positions of states that no longer exist are dropped.
+                    for m in &mut parsed {
+                        let states: Vec<String> = m.states.iter().map(|s| s.id.clone()).collect();
+                        m.layout.retain(|id, _| {
+                            id == splinely_document::ANY_STATE || states.contains(id)
+                        });
+                    }
+                    p.state_machines = parsed;
+                }
+                Err(e) => {
+                    self.status = trf("Maschinen-JSON: {e}", &[format!("{e}")]);
+                    return;
+                }
+            }
+        }
+        if variables {
+            match serde_json::from_str(&self.variables_buffer) {
+                Ok(parsed) => p.variables = parsed,
+                Err(e) => {
+                    self.status = trf("Variablen-JSON: {e}", &[format!("{e}")]);
+                    return;
+                }
+            }
+        }
+        self.commit(p);
+    }
+
+    fn state_details_ui(&mut self, ui: &mut egui::Ui, has_machine: bool) {
+        if has_machine {
+            self.state_graph.details_ui(ui, &self.project);
+            ui.separator();
+        }
+        egui::CollapsingHeader::new(tr("Variablen"))
+            .default_open(true)
+            .show(ui, |ui| {
+                if let Some(next) = state_graph::project_tools::variables_ui(
+                    ui,
+                    &self.project,
+                    &mut self.states_panel.variables,
+                ) {
+                    self.commit_states(next);
+                }
+            });
+        egui::CollapsingHeader::new(tr("Vorschau testen"))
+            .default_open(has_machine)
+            .show(ui, |ui| self.preview_events_ui(ui));
+        self.machine_assistant_ui(ui);
+        self.followers_ui(ui);
         if let Some(next) = behavior_ui::behaviors(ui, &self.project) {
             self.commit(next);
         }
+        egui::CollapsingHeader::new(tr("Für Profis: JSON"))
+            .default_open(false)
+            .show(ui, |ui| self.states_json_ui(ui));
+    }
+
+    fn preview_events_ui(&mut self, ui: &mut egui::Ui) {
+        ui.small(tr(
+            "Vorschau aktivieren und eine Form anklicken – oder hier ein Ereignis senden.",
+        ));
         if let Some(machine) = self.project.state_machines.get(self.machine_index) {
             let active = self
                 .machines
@@ -1219,20 +1316,92 @@ impl Editor {
                 "Native Vorschau: {} › {}",
                 &[machine.id.to_string(), active.to_string()],
             ));
+            let mut events: Vec<(String, Option<String>)> = machine
+                .transitions
+                .iter()
+                .filter(|t| t.after.is_none())
+                .map(|t| (t.event.name.clone(), t.event.target.clone()))
+                .collect();
+            events.sort();
+            events.dedup();
+            if !events.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(tr("Schnell senden:"));
+                    for (name, target) in events {
+                        let label = match &target {
+                            Some(t) => format!("{name} › {t}"),
+                            None => name.clone(),
+                        };
+                        if ui.small_button(label).clicked() {
+                            self.send_event(name, target);
+                        }
+                    }
+                });
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr("Ereignis:"));
+            ui.add(egui::TextEdit::singleline(&mut self.event_name).desired_width(90.));
+            ui.label(tr("Ziel-ID (optional)"));
+            ui.add(egui::TextEdit::singleline(&mut self.event_target).desired_width(90.));
+            if ui.button(tr("Senden")).clicked() {
+                self.send_event(
+                    self.event_name.clone(),
+                    if self.event_target.is_empty() {
+                        None
+                    } else {
+                        Some(self.event_target.clone())
+                    },
+                );
+            }
+        });
+        if ui.button(tr("Vorschau zurücksetzen")).clicked() {
+            self.reset_preview_motion();
+            self.machines.clear();
+            self.blend_preview = Default::default();
+            self.runtime_overrides.clear();
+            self.event_log.clear();
+            self.time = 0.;
+            self.playing = false;
         }
         egui::CollapsingHeader::new(tr("Ereignisprotokoll")).show(ui, |ui| {
             for line in self.event_log.iter().rev().take(10) {
                 ui.label(line);
             }
         });
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.add(
-                egui::TextEdit::multiline(&mut self.machine_buffer)
-                    .code_editor()
-                    .desired_width(f32::INFINITY)
-                    .desired_rows(22),
-            );
+    }
+
+    fn states_json_ui(&mut self, ui: &mut egui::Ui) {
+        ui.small(tr("JSON-Änderungen werden erst beim Übernehmen validiert."));
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(tr("Zustands-JSON übernehmen")).clicked() {
+                self.apply_json_drafts(true, false);
+            }
+            if ui.button(tr("Entwurf neu laden")).clicked() {
+                self.machine_buffer =
+                    serde_json::to_string_pretty(&self.project.state_machines).unwrap();
+            }
         });
+        egui::ScrollArea::vertical()
+            .id_salt("machine_json")
+            .max_height(360.)
+            .show(ui, |ui| {
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.machine_buffer)
+                        .code_editor()
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(16),
+                );
+            });
+        ui.label(tr("Variablen-JSON (Werte für Bedingungen)"));
+        ui.add(
+            egui::TextEdit::multiline(&mut self.variables_buffer)
+                .code_editor()
+                .desired_width(f32::INFINITY),
+        );
+        if ui.button(tr("Variablen übernehmen")).clicked() {
+            self.apply_json_drafts(false, true);
+        }
     }
     pub(super) fn machine_source_clean(&self) -> bool {
         serde_json::from_str::<Vec<StateMachine>>(&self.machine_buffer)

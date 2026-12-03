@@ -155,8 +155,11 @@ impl Editor {
     /// A text field (or another widget that needs keys) has keyboard focus.
     /// The canvas itself having focus does not count: it is operated by keys.
     pub(super) fn typing(&self, ctx: &egui::Context) -> bool {
-        ctx.memory(|m| m.focused())
-            .is_some_and(|id| Some(id) != self.kbd.canvas_id)
+        // The state graph is operated by keys too (Tab, arrows, Delete).
+        ctx.memory(|m| m.focused()).is_some_and(|id| {
+            Some(id) != self.kbd.canvas_id
+                && !(self.tab == Tab::States && Some(id) == self.state_graph.canvas_id())
+        })
     }
 
     /// Keyboard navigation applies to editing with the selection tool.

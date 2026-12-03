@@ -383,7 +383,7 @@ impl Editor {
         if command {
             return;
         }
-        if has_points && self.selected_key.is_none() {
+        if has_points && self.selected_key.is_none() && self.tab != Tab::States {
             if pressed(egui::Key::Delete) || pressed(egui::Key::Backspace) {
                 self.delete_points();
             }
