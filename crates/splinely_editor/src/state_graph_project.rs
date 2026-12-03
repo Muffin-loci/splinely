@@ -132,12 +132,95 @@ fn visit_variable_names(project: &mut Project, f: &mut dyn FnMut(&mut String)) {
     }
 }
 
+fn bump(counts: &mut BTreeMap<String, usize>, name: &str) {
+    *counts.entry(name.to_string()).or_default() += 1;
+}
+
+fn count_tree(node: &BlendNode, counts: &mut BTreeMap<String, usize>) {
+    match node {
+        BlendNode::Clip { .. } => {}
+        BlendNode::Blend1d {
+            parameter,
+            children,
+        } => {
+            bump(counts, parameter);
+            for child in children {
+                count_tree(&child.node, counts);
+            }
+        }
+        BlendNode::Blend2d {
+            parameters,
+            children,
+        } => {
+            for p in parameters {
+                bump(counts, p);
+            }
+            for child in children {
+                count_tree(&child.node, counts);
+            }
+        }
+        BlendNode::Additive {
+            base,
+            additive,
+            weight_parameter,
+            ..
+        } => {
+            if let Some(p) = weight_parameter {
+                bump(counts, p);
+            }
+            count_tree(base, counts);
+            count_tree(additive, counts);
+        }
+        BlendNode::Layers { layers } => {
+            for layer in layers {
+                if let Some(p) = &layer.weight_parameter {
+                    bump(counts, p);
+                }
+                count_tree(&layer.node, counts);
+            }
+        }
+    }
+}
+
+/// How often each variable is used (the same places renaming updates).
+pub fn variable_use_counts(project: &Project) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    for machine in &project.state_machines {
+        for t in &machine.transitions {
+            if let Some(guard) = &t.guard {
+                *counts.entry(guard.variable.clone()).or_default() += 1;
+            }
+        }
+        let actions = machine
+            .states
+            .iter()
+            .flat_map(|s| s.on_enter.iter().chain(&s.on_exit))
+            .chain(machine.transitions.iter().flat_map(|t| &t.actions));
+        for action in actions {
+            if let Action::SetVariable { name, .. } = action {
+                *counts.entry(name.clone()).or_default() += 1;
+            }
+        }
+    }
+    for clip in &project.clips {
+        if let Some(p) = &clip.parameter {
+            *counts.entry(p.variable.clone()).or_default() += 1;
+        }
+    }
+    for space in &project.blend_spaces {
+        for p in &space.parameters {
+            *counts.entry(p.clone()).or_default() += 1;
+        }
+    }
+    for tree in &project.blend_trees {
+        count_tree(&tree.root, &mut counts);
+    }
+    counts
+}
+
 /// How many places use the variable.
 pub fn variable_uses(project: &Project, name: &str) -> usize {
-    let mut copy = project.clone();
-    let mut count = 0;
-    visit_variable_names(&mut copy, &mut |n| count += usize::from(n == name));
-    count
+    variable_use_counts(project).get(name).copied().unwrap_or(0)
 }
 
 fn check(next: &Project, what: &str) -> Result<(), String> {
@@ -246,7 +329,9 @@ pub fn variables_ui(
     project: &Project,
     table: &mut VariablesTable,
 ) -> Option<Project> {
-    let mut next = project.clone();
+    let mut values = project.variables.clone();
+    let uses = variable_use_counts(project);
+    let mut add = false;
     table
         .names
         .retain(|name, _| project.variables.contains_key(name));
@@ -292,7 +377,7 @@ pub fn variables_ui(
                     kind_change = Some((name.clone(), chosen));
                 }
                 ui.push_id(("variable_value", name), |ui| {
-                    let slot = next.variables.get_mut(name).unwrap();
+                    let slot = values.get_mut(name).unwrap();
                     match slot {
                         Value::Bool(v) => {
                             ui.checkbox(v, if *v { tr("ja") } else { tr("nein") });
@@ -308,7 +393,7 @@ pub fn variables_ui(
                         }
                     }
                 });
-                let uses = variable_uses(project, name);
+                let uses = uses.get(name).copied().unwrap_or(0);
                 if ui
                     .add_enabled(uses == 0, egui::Button::new("×"))
                     .on_hover_text(tr("Variable löschen"))
@@ -324,8 +409,24 @@ pub fn variables_ui(
             }
         });
     if ui.button(tr("+ Variable")).clicked() {
-        add_variable(&mut next);
+        add = true;
         table.error.clear();
+    }
+    if !add
+        && rename.is_none()
+        && kind_change.is_none()
+        && remove.is_none()
+        && values == project.variables
+    {
+        if !table.error.is_empty() {
+            ui.colored_label(egui::Color32::LIGHT_RED, &table.error);
+        }
+        return None;
+    }
+    let mut next = project.clone();
+    next.variables = values;
+    if add {
+        add_variable(&mut next);
     }
     let result = |outcome: Result<(), String>, table: &mut VariablesTable| {
         if let Err(message) = outcome {
@@ -435,7 +536,7 @@ pub fn machine_bar_ui(
     index: &mut usize,
     bar: &mut MachineBar,
 ) -> Option<Project> {
-    let mut next = project.clone();
+    let mut next: Option<Project> = None;
     let count = project.state_machines.len();
     if *index >= count {
         *index = count.saturating_sub(1);
@@ -458,8 +559,9 @@ pub fn machine_bar_ui(
             .on_hover_text(tr("Eine Maschine ist ein eigener Ablauf, z. B. „Augen“ oder „Knopf“. Mehrere laufen gleichzeitig."))
             .clicked()
         {
-            *index = new_machine(&mut next);
-            bar.renaming = Some(next.state_machines[*index].id.clone());
+            let changed = next.get_or_insert_with(|| project.clone());
+            *index = new_machine(changed);
+            bar.renaming = Some(changed.state_machines[*index].id.clone());
             bar.confirm_delete = false;
         }
         if count > 0 {
@@ -493,13 +595,15 @@ pub fn machine_bar_ui(
             }
         });
         match done {
-            Some(true) => match rename_machine(&mut next, *index, text) {
-                Ok(()) => {
-                    bar.renaming = None;
-                    bar.error.clear();
+            Some(true) => {
+                match rename_machine(next.get_or_insert_with(|| project.clone()), *index, text) {
+                    Ok(()) => {
+                        bar.renaming = None;
+                        bar.error.clear();
+                    }
+                    Err(message) => bar.error = message,
                 }
-                Err(message) => bar.error = message,
-            },
+            }
             Some(false) => {
                 bar.renaming = None;
                 bar.error.clear();
@@ -516,7 +620,7 @@ pub fn machine_bar_ui(
             ));
             ui.horizontal(|ui| {
                 if ui.button(tr("Löschen")).clicked() {
-                    delete_machine(&mut next, *index);
+                    delete_machine(next.get_or_insert_with(|| project.clone()), *index);
                     *index = index.saturating_sub(1);
                     bar.confirm_delete = false;
                 }
@@ -529,7 +633,7 @@ pub fn machine_bar_ui(
     if !bar.error.is_empty() {
         ui.colored_label(egui::Color32::LIGHT_RED, &bar.error);
     }
-    (next != *project).then_some(next)
+    next.filter(|next| next != project)
 }
 
 /// Editor-side state of the States tab outside the graph.
